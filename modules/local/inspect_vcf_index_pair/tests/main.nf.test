@@ -1,0 +1,63 @@
+nextflow_process {
+
+    name "Test Process INSPECT_VCF_INDEX_PAIR"
+    script "main.nf"
+    process "INSPECT_VCF_INDEX_PAIR"
+
+    test("Should inspect a valid single-contig VCF/index pair") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'single_contig', source: 'cohort'],
+                    file("${baseDir}/tests/fixtures/single_contig_input.vcf.gz"),
+                    file("${baseDir}/tests/fixtures/single_contig_input.vcf.gz.tbi")
+                ]
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert process.out.inspection.size() == 1 },
+                { assert process.out.inspection[0][0].id == 'single_contig' },
+                { assert process.out.inspection[0][0].source == 'cohort' },
+                { assert new File(process.out.inspection[0][1]).name == 'single_contig.inspection.tsv' },
+                { assert new File(process.out.inspection[0][1]).text == '''source_id\tsource\tvcf\tindex\tstatus\tmessage\tcontig\tstart\tend\trecord_count
+single_contig\tcohort\tsingle_contig_input.vcf.gz\tsingle_contig_input.vcf.gz.tbi\tOK\t\tchr1\t1\t248956422\t1
+''' },
+                { assert new File(process.out.versions[0]).text.contains('bcftools: 1.23.1') }
+            )
+        }
+
+    }
+
+    test("Should report an invalid index as an error row") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [id: 'broken_index', source: 'cohort'],
+                    file("${baseDir}/tests/fixtures/single_contig_input.vcf.gz"),
+                    file("${baseDir}/tests/fixtures/broken_index.vcf.gz.tbi")
+                ]
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert process.out.inspection.size() == 1 },
+                { assert process.out.inspection[0][0].id == 'broken_index' },
+                { assert new File(process.out.inspection[0][1]).text.contains('ERROR') },
+                { assert new File(process.out.inspection[0][1]).text.contains('broken_index.vcf.gz.tbi') }
+            )
+        }
+
+    }
+
+}
