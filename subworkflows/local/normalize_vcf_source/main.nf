@@ -14,7 +14,7 @@ workflow NORMALIZE_VCF_SOURCE {
 
     ch_inspected_sources = source_pairs.join(INSPECT_VCF_INDEX_PAIR.out.inspection)
     ch_contig_source_pairs = ch_inspected_sources.flatMap { meta, vcf, tbi, inspectionFile ->
-        createContigSourcePairs(meta, vcf, tbi, inspectionFile, requested.requested_set)
+        createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requested.requested_set)
     }
 
     emit:
@@ -47,8 +47,8 @@ def parseRequestedContigs(requestedContigsFile) {
     ]
 }
 
-def createContigSourcePairs(meta, vcf, tbi, inspectionFile, requestedContigSet) {
-    inspectionFile.text
+def createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requestedContigSet) {
+    def contigPlanList = inspectionFile.text
         .readLines()
         .drop(1)
         .collect { row -> row.split('\t', -1) }
@@ -58,18 +58,13 @@ def createContigSourcePairs(meta, vcf, tbi, inspectionFile, requestedContigSet) 
             requestedContigSet.contains(columns[6])
         }
         .collect { columns ->
-            def contig = columns[6]
-            def regionStart = columns[7] as Integer
-            def regionEnd = columns[8] as Integer
-            def recordCount = columns[9] as Integer
-            def contigMeta = meta + [
-                input_vcf_name: vcf.name,
-                contig      : contig,
-                region_start: regionStart,
-                region_end  : regionEnd,
-                record_count: recordCount
+            [
+                contig      : columns[6],
+                region_start: columns[7] as Integer,
+                region_end  : columns[8] as Integer,
+                record_count: columns[9] as Integer
             ]
-
-            [contigMeta, vcf, tbi]
         }
+
+    contigPlanList ? [[meta, vcf, tbi, contigPlanList]] : []
 }
