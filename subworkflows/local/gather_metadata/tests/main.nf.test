@@ -1,9 +1,9 @@
 nextflow_workflow {
 
-    name "Test Workflow NORMALIZE_VCF_SOURCE"
+    name "Test Workflow GATHER_METADATA"
     script "../main.nf"
     config "tests/nextflow.config"
-    workflow "NORMALIZE_VCF_SOURCE"
+    workflow "GATHER_METADATA"
 
     test("Should inspect all source contigs and emit requested contig planning tuples") {
 
@@ -63,7 +63,7 @@ nextflow_workflow {
                 { assert inspectionFile.text.contains('multi_contig_input.vcf.gz') : "expected inspection TSV to reference multi_contig_input.vcf.gz observed ${inspectionFile.text}" },
                 { assert inspectionFile.text.contains('contig\tstart\tend\trecord_count') : "expected inspection TSV header to include contig region columns observed ${inspectionFile.text}" },
                 { assert observedInspectionChromosomes == expectedSourceChromosomes : "expected inspected chromosomes ${expectedSourceChromosomes} observed inspected chromosomes ${observedInspectionChromosomes}" },
-                { assert observedSourceMeta == [id: 'multi_contig', source: 'cohort'] : "expected original source meta observed ${observedSourceMeta}" },
+                { assert observedSourceMeta == [id: 'multi_contig', source: 'cohort', source_contig_count: 5] : "expected original source meta enriched with source_contig_count observed ${observedSourceMeta}" },
                 { assert observedVcf.name == 'multi_contig_input.vcf.gz' : "expected grouped VCF multi_contig_input.vcf.gz observed ${observedVcf.name}" },
                 { assert observedTbi.name == 'multi_contig_input.vcf.gz.tbi' : "expected grouped index multi_contig_input.vcf.gz.tbi observed ${observedTbi.name}" },
                 { assert observedContigPlanList.size() == 4 : "expected four grouped contig plans observed ${observedContigPlanList.size()}" },
@@ -131,6 +131,7 @@ nextflow_workflow {
                 { assert observedInputFileNames == ['single_contig_chr1.vcf.gz', 'single_contig_chrX.vcf.gz'] : "expected input file names ['single_contig_chr1.vcf.gz', 'single_contig_chrX.vcf.gz'] observed ${observedInputFileNames}" },
                 { assert observedIndexFileNames == ['single_contig_chr1.vcf.gz.tbi', 'single_contig_chrX.vcf.gz.tbi'] : "expected index file names ['single_contig_chr1.vcf.gz.tbi', 'single_contig_chrX.vcf.gz.tbi'] observed ${observedIndexFileNames}" },
                 { assert observedGroupedTuples.every { tuple -> tuple.plan_list.size() == 1 } : "expected one contig plan per grouped tuple observed ${observedGroupedTuples.collect { tuple -> tuple.plan_list.size() }}" },
+                { assert observedGroupedTuples.collect { tuple -> tuple.meta.source_contig_count } == [1, 1] : "expected source_contig_count [1, 1] observed ${observedGroupedTuples.collect { tuple -> tuple.meta.source_contig_count }}" },
                 { assert observedGroupedTuples.collectMany { tuple -> tuple.plan_list.collect { plan -> plan.region_end } } == [248956422, 156040895] : "expected contig end coordinates [248956422, 156040895] observed ${observedGroupedTuples.collectMany { tuple -> tuple.plan_list.collect { plan -> plan.region_end } }}" },
                 { assert inspectionFiles.every { file -> file.text.contains('contig\tstart\tend\trecord_count') } : "expected inspection files to include contig region columns observed ${inspectionFiles*.text}" }
             )

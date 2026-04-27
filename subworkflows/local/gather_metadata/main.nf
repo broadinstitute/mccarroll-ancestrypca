@@ -1,6 +1,6 @@
 include { INSPECT_VCF_INDEX_PAIR } from '../../../modules/local/inspect_vcf_index_pair/main'
 
-workflow NORMALIZE_VCF_SOURCE {
+workflow GATHER_METADATA {
     take:
     source_pairs
     requested_contigs_file
@@ -48,10 +48,14 @@ def parseRequestedContigs(requestedContigsFile) {
 }
 
 def createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requestedContigSet) {
-    def contigPlanList = inspectionFile.text
+    def inspectionRows = inspectionFile.text
         .readLines()
         .drop(1)
         .collect { row -> row.split('\t', -1) }
+    def sourceContigCount = inspectionRows.count { columns ->
+        columns[4] == 'OK' && columns[6]
+    }
+    def contigPlanList = inspectionRows
         .findAll { columns ->
             columns[4] == 'OK' &&
             columns[6] &&
@@ -65,6 +69,7 @@ def createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requestedContigS
                 record_count: columns[9] as Integer
             ]
         }
+    def sourceMeta = meta + [source_contig_count: sourceContigCount]
 
-    contigPlanList ? [[meta, vcf, tbi, contigPlanList]] : []
+    contigPlanList ? [[sourceMeta, vcf, tbi, contigPlanList]] : []
 }
