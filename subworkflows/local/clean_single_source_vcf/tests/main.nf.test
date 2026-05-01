@@ -7,6 +7,14 @@ def queryGenotypes = AncestryPcaTestSupport.&queryGenotypes
 def printVerboseTransform = AncestryPcaTestSupport.&printVerboseTransform
 def printVerboseNote = AncestryPcaTestSupport.&printVerboseNote
 
+def resolveTestConfigPath = {
+    def localConfig = new File('tests/nextflow.config')
+    def repoConfig = new File('subworkflows/local/clean_single_source_vcf/tests/nextflow.config')
+    def configFile = localConfig.exists() ? localConfig : repoConfig
+
+    configFile.path
+}
+
 def resolveFixtureFile = { fixtureName ->
     def localFixtureDir = new File('tests/fixtures')
     def repoFixtureDir = new File('subworkflows/local/clean_single_source_vcf/tests/fixtures')
@@ -23,7 +31,7 @@ nextflow_workflow {
 
     name "Test Workflow CLEAN_SINGLE_SOURCE_VCF"
     script "../main.nf"
-    config "tests/nextflow.config"
+    config resolveTestConfigPath()
     workflow "CLEAN_SINGLE_SOURCE_VCF"
 
     test("Should split a multiallelic chr1 site into biallelic variant IDs") {

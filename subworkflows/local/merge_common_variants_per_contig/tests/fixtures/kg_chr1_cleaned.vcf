@@ -1,0 +1,16 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr1>
+##FILTER=<ID=q10,Description="Low quality">
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Allele number">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##INFO=<ID=MAF,Number=1,Type=Float,Description="Minor allele frequency">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	kg_01	kg_02	kg_03	kg_04	kg_05
+chr1	100	chr1:100:A:G	A	G	.	PASS	AC=99;AN=100;AF=0.990000;MAF=0.010000	GT	0/0	0/1	0/0	0/1	0/0
+chr1	105	chr1:105:C:T	C	T	.	.	AC=1;AN=10;AF=0.100000;MAF=0.100000	GT	0/1	0/1	0/0	0/0	0/1
+chr1	110	chr1:110:G:A	G	A	.	PASS	AC=5;AN=10;AF=0.500000;MAF=0.500000	GT	0/0	0/0	0/0	0/0	0/0
+chr1	120	chr1:120:T:C	T	C	.	q10	AC=4;AN=10;AF=0.400000;MAF=0.400000	GT	0/1	0/1	0/1	0/0	0/0
+chr1	130	chr1:130:A:AT	A	AT	.	PASS	AC=4;AN=10;AF=0.400000;MAF=0.400000	GT	0/1	0/1	0/1	0/0	0/0
+chr1	160	chr1:160:G:A	G	A	.	PASS	AC=2;AN=10;AF=0.200000;MAF=0.200000	GT	0/1	0/1	0/0	0/0	0/0
+chr1	170	chr1:170:C:G	C	G	.	PASS	AC=1;AN=10;AF=0.100000;MAF=0.100000	GT	0/1	0/0	0/0	0/0	0/0

@@ -98,13 +98,14 @@ process SET_VARIANT_IDS {
     script:
     def outputType = task.ext.output_type ?: 'b'
     def outputExtension = outputType == 'z' ? 'vcf.gz' : 'bcf.gz'
+    def writeIndexArg = outputType == 'z' ? '--write-index=tbi' : '--write-index'
     def prefix = "${meta.id}.annotated"
     """
     bcftools annotate \
         --remove ID \
         --set-id '%CHROM:%POS:%REF:%ALT' \
         --output-type ${outputType} \
-        --write-index \
+        ${writeIndexArg} \
         --output ${prefix}.${outputExtension} \
         ${vcf}
     """
