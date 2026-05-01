@@ -28,7 +28,8 @@ include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_ance
 workflow MCCARROLL_ANCESTRYPCA {
 
     take:
-    samplesheet // channel: samplesheet read in from --input
+    source_manifest_rows // channel: manifest rows read in from --input
+    requested_contigs_file // path: requested contigs file applied to all sources
 
     main:
 
@@ -36,7 +37,8 @@ workflow MCCARROLL_ANCESTRYPCA {
     // WORKFLOW: Run pipeline
     //
     ANCESTRYPCA (
-        samplesheet
+        source_manifest_rows,
+        requested_contigs_file
     )
 }
 /*
@@ -66,8 +68,11 @@ workflow {
     //
     // WORKFLOW: Run main workflow
     //
+    // Input parsing now emits manifest rows with source, vcf, and tbi.
+    //
     MCCARROLL_ANCESTRYPCA (
-        PIPELINE_INITIALISATION.out.samplesheet
+        PIPELINE_INITIALISATION.out.source_manifest_rows,
+        params.requested_contigs_file
     )
     //
     // SUBWORKFLOW: Run completion tasks

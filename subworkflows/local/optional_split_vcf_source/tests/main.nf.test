@@ -1,0 +1,195 @@
+import java.util.zip.GZIPInputStream
+
+nextflow_workflow {
+
+    name "Test Workflow OPTIONAL_SPLIT_VCF_SOURCE"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "OPTIONAL_SPLIT_VCF_SOURCE"
+
+    test("Should split a multi-contig source into one normalized tuple per requested contig") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'multi_contig', source: 'cohort', source_contig_count: 5],
+                    file("${baseDir}/../gather_metadata/tests/fixtures/multi_contig_input.vcf.gz"),
+                    file("${baseDir}/../gather_metadata/tests/fixtures/multi_contig_input.vcf.gz.tbi"),
+                    [
+                        [contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1],
+                        [contig: 'chr2', region_start: 1, region_end: 242193529, record_count: 1],
+                        [contig: 'chr3', region_start: 1, region_end: 198295559, record_count: 1],
+                        [contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1]
+                    ]
+                ])
+                """
+            }
+        }
+
+        then {
+            def readGzipVariantContigs = { file ->
+                new GZIPInputStream(new FileInputStream(file))
+                    .withCloseable { stream ->
+                        stream.newReader()
+                            .readLines()
+                            .findAll { line -> line && !line.startsWith('#') }
+                            .collect { line -> line.split('\t', -1)[0] }
+                            .unique()
+                    }
+            }
+            def groupedSourceTuple = [
+                [id: 'multi_contig', source: 'cohort', source_contig_count: 5],
+                new File("${baseDir}/../gather_metadata/tests/fixtures/multi_contig_input.vcf.gz"),
+                new File("${baseDir}/../gather_metadata/tests/fixtures/multi_contig_input.vcf.gz.tbi"),
+                [
+                    [contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1],
+                    [contig: 'chr2', region_start: 1, region_end: 242193529, record_count: 1],
+                    [contig: 'chr3', region_start: 1, region_end: 198295559, record_count: 1],
+                    [contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1]
+                ]
+            ]
+            def expectedByContig = [
+                chr1: [
+                    id               : 'multi_contig__chr1',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chr1.vcf.gz',
+                    tbi              : 'multi_contig.chr1.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chr1']
+                ],
+                chr2: [
+                    id               : 'multi_contig__chr2',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chr2.vcf.gz',
+                    tbi              : 'multi_contig.chr2.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chr2']
+                ],
+                chr3: [
+                    id               : 'multi_contig__chr3',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chr3.vcf.gz',
+                    tbi              : 'multi_contig.chr3.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chr3']
+                ],
+                chrX: [
+                    id               : 'multi_contig__chrX',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chrX.vcf.gz',
+                    tbi              : 'multi_contig.chrX.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chrX']
+                ]
+            ]
+            def observedByContig = workflow.out.normalized_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                def vcf = new File(tuple[1])
+                def tbi = new File(tuple[2])
+                [
+                    (meta.contig): [
+                        id                 : meta.id,
+                        source_vcf_name    : meta.source_vcf_name,
+                        source_index_name  : meta.source_index_name,
+                        vcf                : vcf.name,
+                        tbi                : tbi.name,
+                        source_contig_count: meta.source_contig_count,
+                        variant_contigs    : readGzipVariantContigs(vcf)
+                    ]
+                ]
+            }
+
+            println "grouped source tuple meta ${groupedSourceTuple[0]}"
+            println "grouped source tuple files ${groupedSourceTuple[1].name} ${groupedSourceTuple[2].name}"
+            println "grouped contig plan list ${groupedSourceTuple[3]}"
+            println "normalized output tuples ${observedByContig}"
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedByContig.keySet() == ['chr1', 'chr2', 'chr3', 'chrX'] as Set : "expected requested contigs ['chr1', 'chr2', 'chr3', 'chrX'] observed ${observedByContig.keySet()}" },
+                { assert observedByContig == expectedByContig : "expected normalized output tuples ${expectedByContig} observed ${observedByContig}" }
+            )
+        }
+    }
+
+    test("Should pass through already single-contig sources while normalizing metadata") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'single_chr1', source: 'cohort', source_contig_count: 1],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi"),
+                        [[contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1]]
+                    ],
+                    [
+                        [id: 'single_chrX', source: 'cohort', source_contig_count: 1],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz.tbi"),
+                        [[contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1]]
+                    ]
+                )
+                """
+            }
+        }
+
+        then {
+            def readGzipVariantContigs = { file ->
+                new GZIPInputStream(new FileInputStream(file))
+                    .withCloseable { stream ->
+                        stream.newReader()
+                            .readLines()
+                            .findAll { line -> line && !line.startsWith('#') }
+                            .collect { line -> line.split('\t', -1)[0] }
+                            .unique()
+                    }
+            }
+            def expectedByContig = [
+                chr1: [
+                    id               : 'single_chr1__chr1',
+                    vcf              : 'single_contig_chr1.vcf.gz',
+                    tbi              : 'single_contig_chr1.vcf.gz.tbi',
+                    source_vcf_name  : 'single_contig_chr1.vcf.gz',
+                    source_index_name: 'single_contig_chr1.vcf.gz.tbi',
+                    variant_contigs  : ['chr1']
+                ],
+                chrX: [
+                    id               : 'single_chrX__chrX',
+                    vcf              : 'single_contig_chrX.vcf.gz',
+                    tbi              : 'single_contig_chrX.vcf.gz.tbi',
+                    source_vcf_name  : 'single_contig_chrX.vcf.gz',
+                    source_index_name: 'single_contig_chrX.vcf.gz.tbi',
+                    variant_contigs  : ['chrX']
+                ]
+            ]
+            def observedByContig = workflow.out.normalized_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                def vcf = new File(tuple[1])
+                def tbi = new File(tuple[2])
+                [
+                    (meta.contig): [
+                        id               : meta.id,
+                        vcf              : vcf.name,
+                        tbi              : tbi.name,
+                        source_vcf_name  : meta.source_vcf_name,
+                        source_index_name: meta.source_index_name,
+                        variant_contigs  : readGzipVariantContigs(vcf)
+                    ]
+                ]
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedByContig.keySet() == ['chr1', 'chrX'] as Set : "expected contigs ['chr1', 'chrX'] observed ${observedByContig.keySet()}" },
+                { assert observedByContig == expectedByContig : "expected pass-through tuples ${expectedByContig} observed ${observedByContig}" }
+            )
+        }
+    }
+}

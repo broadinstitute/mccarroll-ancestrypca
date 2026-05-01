@@ -1,0 +1,75 @@
+include { INSPECT_VCF_INDEX_PAIR } from '../../../modules/local/inspect_vcf_index_pair/main'
+
+workflow GATHER_METADATA {
+    take:
+    source_pairs
+    requested_contigs_file
+
+    main:
+    def requested = parseRequestedContigs(requested_contigs_file)
+    ch_requested_list = Channel.value(requested.requested_list)
+    ch_requested_set  = Channel.value(requested.requested_set)
+
+    INSPECT_VCF_INDEX_PAIR(source_pairs)
+
+    ch_inspected_sources = source_pairs.join(INSPECT_VCF_INDEX_PAIR.out.inspection)
+    ch_contig_source_pairs = ch_inspected_sources.flatMap { meta, vcf, tbi, inspectionFile ->
+        createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requested.requested_set)
+    }
+
+    emit:
+    requested_list      = ch_requested_list
+    requested_set       = ch_requested_set
+    contig_source_pairs = ch_contig_source_pairs
+    inspection          = INSPECT_VCF_INDEX_PAIR.out.inspection
+    versions            = INSPECT_VCF_INDEX_PAIR.out.versions
+}
+
+def parseRequestedContigs(requestedContigsFile) {
+    def requestedList = requestedContigsFile.text
+        .readLines()
+        .collect { it.trim() }
+        .findAll { it }
+
+    if (!requestedList) {
+        error("Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines")
+    }
+
+    def duplicateCounts = requestedList.countBy { it }.findAll { _contig, count -> count > 1 }
+    if (duplicateCounts) {
+        def duplicateNames = duplicateCounts.keySet().sort().join(', ')
+        error("Requested contig file '${requestedContigsFile.name}' contains duplicate contigs: ${duplicateNames}")
+    }
+
+    [
+        requested_list: requestedList,
+        requested_set : requestedList as Set
+    ]
+}
+
+def createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requestedContigSet) {
+    def inspectionRows = inspectionFile.text
+        .readLines()
+        .drop(1)
+        .collect { row -> row.split('\t', -1) }
+    def sourceContigCount = inspectionRows.count { columns ->
+        columns[4] == 'OK' && columns[6]
+    }
+    def contigPlanList = inspectionRows
+        .findAll { columns ->
+            columns[4] == 'OK' &&
+            columns[6] &&
+            requestedContigSet.contains(columns[6])
+        }
+        .collect { columns ->
+            [
+                contig      : columns[6],
+                region_start: columns[7] as Integer,
+                region_end  : columns[8] as Integer,
+                record_count: columns[9] as Integer
+            ]
+        }
+    def sourceMeta = meta + [source_contig_count: sourceContigCount]
+
+    contigPlanList ? [[sourceMeta, vcf, tbi, contigPlanList]] : []
+}

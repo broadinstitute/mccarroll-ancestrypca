@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##contig=<ID=chr1,length=248956422>
+##contig=<ID=chr2,length=242193529>
+##contig=<ID=chr3,length=198295559>
+##contig=<ID=chrX,length=156040895>
+##contig=<ID=chrUn,length=1000>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	sample1
+chr1	101	.	A	G	60	PASS	.	GT	0/1
+chr2	202	.	C	T	60	PASS	.	GT	0/1
+chr3	303	.	G	A	60	PASS	.	GT	0/1
+chrX	404	.	T	C	60	PASS	.	GT	0/1
+chrUn	505	.	G	T	60	PASS	.	GT	0/1

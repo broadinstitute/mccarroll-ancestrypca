@@ -1,0 +1,185 @@
+nextflow_workflow {
+
+    name "Test Workflow GATHER_METADATA"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "GATHER_METADATA"
+
+    test("Should inspect all source contigs and emit requested contig planning tuples") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'multi_contig', source: 'cohort'],
+                    file("${baseDir}/tests/fixtures/multi_contig_input.vcf.gz"),
+                    file("${baseDir}/tests/fixtures/multi_contig_input.vcf.gz.tbi")
+                ])
+                input[1] = file("${baseDir}/tests/fixtures/requested_contigs.txt")
+                """
+            }
+        }
+
+        then {
+            def expectedRequestedChromosomes = ['chr1', 'chr2', 'chr3', 'chrX']
+            def expectedSourceChromosomes = ['chr1', 'chr2', 'chr3', 'chrX', 'chrUn']
+            def observedRequestedChromosomes = workflow.out.requested_list[0]
+            def sourceVcfFile = new File("${baseDir}/tests/fixtures/multi_contig_input.vcf")
+            def sourceContigs = sourceVcfFile
+                .readLines()
+                .findAll { it && !it.startsWith('#') }
+                .collect { row -> row.split('\t', -1)[0] }
+            def inspectionFile = new File(workflow.out.inspection[0][1])
+            def observedInspectionChromosomes = inspectionFile
+                .readLines()
+                .drop(1)
+                .collect { row -> row.split('\t', -1)[6] }
+                .findAll { it }
+            def observedGroupedTuple = workflow.out.contig_source_pairs[0]
+            def observedSourceMeta = observedGroupedTuple[0]
+            def observedVcf = new File(observedGroupedTuple[1])
+            def observedTbi = new File(observedGroupedTuple[2])
+            def observedContigPlanList = observedGroupedTuple[3]
+            def observedContigs = observedContigPlanList.collect { plan -> plan.contig }
+
+            if (System.getenv('NFT_VERBOSE_CHECKS') == '1') {
+                println "source contigs ${sourceContigs}"
+                println "expected requested chromosomes ${expectedRequestedChromosomes} observed requested chromosomes ${observedRequestedChromosomes}"
+                println "expected source chromosomes ${expectedSourceChromosomes} observed inspected chromosomes ${observedInspectionChromosomes}"
+                println "inspection TSV ${inspectionFile.text.trim()}"
+                println "grouped source tuple meta ${observedSourceMeta}"
+                println "grouped source tuple files ${observedVcf.name} ${observedTbi.name}"
+                println "grouped contig plan list ${observedContigPlanList}"
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert sourceContigs.contains('chrUn') : "expected source fixture to contain chrUn observed ${sourceContigs}" },
+                { assert observedRequestedChromosomes == expectedRequestedChromosomes : "expected requested chromosomes ${expectedRequestedChromosomes} observed requested chromosomes ${observedRequestedChromosomes}" },
+                { assert (workflow.out.requested_set[0] as Set) == (expectedRequestedChromosomes as Set) : "expected requested chromosome set ${expectedRequestedChromosomes as Set} observed requested chromosome set ${workflow.out.requested_set[0] as Set}" },
+                { assert workflow.out.contig_source_pairs.size() == 1 : "expected one grouped source tuple observed ${workflow.out.contig_source_pairs.size()}" },
+                { assert workflow.out.inspection.size() == 1 : "expected one inspection artifact observed ${workflow.out.inspection.size()}" },
+                { assert workflow.out.inspection[0][0].id == 'multi_contig' : "expected inspection source id multi_contig observed ${workflow.out.inspection[0][0].id}" },
+                { assert inspectionFile.text.contains('multi_contig_input.vcf.gz') : "expected inspection TSV to reference multi_contig_input.vcf.gz observed ${inspectionFile.text}" },
+                { assert inspectionFile.text.contains('contig\tstart\tend\trecord_count') : "expected inspection TSV header to include contig region columns observed ${inspectionFile.text}" },
+                { assert observedInspectionChromosomes == expectedSourceChromosomes : "expected inspected chromosomes ${expectedSourceChromosomes} observed inspected chromosomes ${observedInspectionChromosomes}" },
+                { assert observedSourceMeta == [id: 'multi_contig', source: 'cohort', source_contig_count: 5] : "expected original source meta enriched with source_contig_count observed ${observedSourceMeta}" },
+                { assert observedVcf.name == 'multi_contig_input.vcf.gz' : "expected grouped VCF multi_contig_input.vcf.gz observed ${observedVcf.name}" },
+                { assert observedTbi.name == 'multi_contig_input.vcf.gz.tbi' : "expected grouped index multi_contig_input.vcf.gz.tbi observed ${observedTbi.name}" },
+                { assert observedContigPlanList.size() == 4 : "expected four grouped contig plans observed ${observedContigPlanList.size()}" },
+                { assert observedContigs == expectedRequestedChromosomes : "expected grouped contig plans for ${expectedRequestedChromosomes} observed ${observedContigs}" },
+                { assert observedContigPlanList.collect { plan -> plan.region_start } == [1, 1, 1, 1] : "expected region_start 1 for all contigs observed ${observedContigPlanList.collect { plan -> plan.region_start }}" },
+                { assert observedContigPlanList.collect { plan -> plan.region_end } == [248956422, 242193529, 198295559, 156040895] : "expected contig end coordinates observed ${observedContigPlanList.collect { plan -> plan.region_end }}" },
+                { assert observedContigPlanList.collect { plan -> plan.record_count } == [1, 1, 1, 1] : "expected record_count 1 for all contigs observed ${observedContigPlanList.collect { plan -> plan.record_count }}" },
+                { assert !observedContigs.contains('chrUn') : "expected contig source pairs to exclude chrUn observed ${observedContigs}" }
+            )
+        }
+    }
+
+    test("Should emit one grouped planning tuple per source VCF across multiple source VCFs") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'single_chr1', source: 'cohort'],
+                        file("${baseDir}/tests/fixtures/single_contig_chr1.vcf.gz"),
+                        file("${baseDir}/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                    ],
+                    [
+                        [id: 'single_chrX', source: 'cohort'],
+                        file("${baseDir}/tests/fixtures/single_contig_chrX.vcf.gz"),
+                        file("${baseDir}/tests/fixtures/single_contig_chrX.vcf.gz.tbi")
+                    ]
+                )
+                input[1] = file("${baseDir}/tests/fixtures/requested_subset_contigs.txt")
+                """
+            }
+        }
+
+        then {
+            def expectedBySourceId = [
+                single_chr1: [
+                    vcf               : 'single_contig_chr1.vcf.gz',
+                    tbi               : 'single_contig_chr1.vcf.gz.tbi',
+                    source_contig_count: 1,
+                    plan_list         : [[contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1]]
+                ],
+                single_chrX: [
+                    vcf               : 'single_contig_chrX.vcf.gz',
+                    tbi               : 'single_contig_chrX.vcf.gz.tbi',
+                    source_contig_count: 1,
+                    plan_list         : [[contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1]]
+                ]
+            ]
+            def observedBySourceId = workflow.out.contig_source_pairs.collectEntries { tuple ->
+                def meta = tuple[0]
+                [
+                    (meta.id): [
+                        vcf               : new File(tuple[1]).name,
+                        tbi               : new File(tuple[2]).name,
+                        source_contig_count: meta.source_contig_count,
+                        plan_list         : tuple[3]
+                    ]
+                ]
+            }
+            def inspectionFiles = workflow.out.inspection.collect { tuple -> new File(tuple[1]) }
+
+            if (System.getenv('NFT_VERBOSE_CHECKS') == '1') {
+                println "multi-vcf grouped tuples ${observedBySourceId}"
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert workflow.out.inspection.size() == 2 : "expected two inspection artifacts observed ${workflow.out.inspection.size()}" },
+                { assert workflow.out.contig_source_pairs.size() == 2 : "expected two grouped source tuples observed ${workflow.out.contig_source_pairs.size()}" },
+                { assert observedBySourceId.keySet() == ['single_chr1', 'single_chrX'] as Set : "expected source ids ['single_chr1', 'single_chrX'] observed ${observedBySourceId.keySet()}" },
+                { assert observedBySourceId == expectedBySourceId : "expected grouped tuples ${expectedBySourceId} observed ${observedBySourceId}" },
+                { assert inspectionFiles.every { file -> file.text.contains('contig\tstart\tend\trecord_count') } : "expected inspection files to include contig region columns observed ${inspectionFiles*.text}" }
+            )
+        }
+    }
+
+    test("Should fail early on duplicate requested contigs") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'single_contig', source: 'cohort'],
+                    file("${baseDir}/../../../modules/local/inspect_vcf_index_pair/tests/fixtures/single_contig_input.vcf.gz"),
+                    file("${baseDir}/../../../modules/local/inspect_vcf_index_pair/tests/fixtures/single_contig_input.vcf.gz.tbi")
+                ])
+                input[1] = file("${baseDir}/tests/fixtures/duplicate_requested_contigs.txt")
+                """
+            }
+        }
+
+        then {
+            def observedRequestedChromosomes = new File("${baseDir}/tests/fixtures/duplicate_requested_contigs.txt")
+                .readLines()
+                .collect { it.trim() }
+                .findAll { it }
+            def observedDuplicateChromosomes = observedRequestedChromosomes
+                .countBy { it }
+                .findAll { _contig, count -> count > 1 }
+                .collect { contig, _count -> contig }
+                .sort()
+
+            if (System.getenv('NFT_VERBOSE_CHECKS') == '1') {
+                println "observed requested chromosomes ${observedRequestedChromosomes}"
+                println "observed duplicate chromosomes ${observedDuplicateChromosomes}"
+            }
+
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert observedRequestedChromosomes == ['chr1', 'chr2', 'chr2', 'chrX'] : "expected requested chromosomes ['chr1', 'chr2', 'chr2', 'chrX'] observed requested chromosomes ${observedRequestedChromosomes}"
+                    assert observedDuplicateChromosomes == ['chr2'] : "expected duplicate chromosomes ['chr2'] observed duplicate chromosomes ${observedDuplicateChromosomes}"
+                    assert errorMessage.contains('duplicate contigs: chr2') : "expected duplicate contig error for chr2 observed ${errorMessage}"
+                }
+            }
+        }
+    }
+}
