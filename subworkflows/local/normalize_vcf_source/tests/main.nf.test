@@ -1,0 +1,83 @@
+nextflow_workflow {
+
+    name "Test Workflow NORMALIZE_VCF_SOURCE"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "NORMALIZE_VCF_SOURCE"
+
+    test("Should pass through already split requested contigs in requested order") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'single_chrX', source: 'cohort'],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz.tbi")
+                    ],
+                    [
+                        [id: 'single_chr1', source: 'cohort'],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                    ]
+                )
+                input[1] = file("${baseDir}/../gather_metadata/tests/fixtures/requested_subset_contigs.txt")
+                """
+            }
+        }
+
+        then {
+            def expectedByContig = [
+                chr1: [
+                    id : 'single_chr1__chr1',
+                    vcf: 'single_contig_chr1.vcf.gz'
+                ],
+                chrX: [
+                    id : 'single_chrX__chrX',
+                    vcf: 'single_contig_chrX.vcf.gz'
+                ]
+            ]
+            def observedByContig = workflow.out.normalized_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                [
+                    (meta.contig): [
+                        id : meta.id,
+                        vcf: new File(tuple[1]).name
+                    ]
+                ]
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedByContig.keySet() == ['chr1', 'chrX'] as Set : "expected requested contigs ['chr1', 'chrX'] observed ${observedByContig.keySet()}" },
+                { assert observedByContig == expectedByContig : "expected normalized tuples ${expectedByContig} observed ${observedByContig}" }
+            )
+        }
+    }
+
+    test("Should fail when a requested contig is missing after normalization") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'single_chr1', source: 'cohort'],
+                    file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                    file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                ])
+                input[1] = file("${baseDir}/../gather_metadata/tests/fixtures/requested_subset_contigs.txt")
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains("Missing normalized VCF for requested contig 'chrX'") : "expected missing chrX error observed ${errorMessage}"
+                }
+            }
+        }
+    }
+}

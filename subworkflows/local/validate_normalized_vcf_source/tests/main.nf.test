@@ -1,0 +1,123 @@
+nextflow_workflow {
+
+    name "Test Workflow VALIDATE_NORMALIZED_VCF_SOURCE"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "VALIDATE_NORMALIZED_VCF_SOURCE"
+
+    test("Should validate and sort normalized tuples by requested contig order") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'single_chrX__chrX', source: 'cohort', source_id: 'single_chrX', source_vcf_name: 'single_contig_chrX.vcf.gz', source_index_name: 'single_contig_chrX.vcf.gz.tbi', source_contig_count: 1, contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz.tbi")
+                    ],
+                    [
+                        [id: 'single_chr1__chr1', source: 'cohort', source_id: 'single_chr1', source_vcf_name: 'single_contig_chr1.vcf.gz', source_index_name: 'single_contig_chr1.vcf.gz.tbi', source_contig_count: 1, contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                    ]
+                )
+                input[1] = Channel.value(['chr1', 'chrX'])
+                """
+            }
+        }
+
+        then {
+            def expectedByContig = [
+                chr1: [
+                    id : 'single_chr1__chr1',
+                    vcf: 'single_contig_chr1.vcf.gz',
+                    tbi: 'single_contig_chr1.vcf.gz.tbi'
+                ],
+                chrX: [
+                    id : 'single_chrX__chrX',
+                    vcf: 'single_contig_chrX.vcf.gz',
+                    tbi: 'single_contig_chrX.vcf.gz.tbi'
+                ]
+            ]
+            def observedByContig = workflow.out.normalized_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                [
+                    (meta.contig): [
+                        id : meta.id,
+                        vcf: new File(tuple[1]).name,
+                        tbi: new File(tuple[2]).name
+                    ]
+                ]
+            }
+
+            if (System.getenv('NFT_VERBOSE_CHECKS') == '1') {
+                println "validated normalized tuples ${observedByContig}"
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedByContig.keySet() == ['chr1', 'chrX'] as Set : "expected contigs ['chr1', 'chrX'] observed ${observedByContig.keySet()}" },
+                { assert observedByContig == expectedByContig : "expected normalized tuples ${expectedByContig} observed ${observedByContig}" },
+                { assert workflow.out.inspection.size() == 2 : "expected two validation inspections observed ${workflow.out.inspection.size()}" }
+            )
+        }
+    }
+
+    test("Should fail when a requested contig is missing from normalized tuples") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'single_chr1__chr1', source: 'cohort', source_id: 'single_chr1', source_vcf_name: 'single_contig_chr1.vcf.gz', source_index_name: 'single_contig_chr1.vcf.gz.tbi', source_contig_count: 1, contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1],
+                    file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                    file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                ])
+                input[1] = Channel.value(['chr1', 'chrX'])
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains("Missing normalized VCF for requested contig 'chrX'") : "expected missing chrX error observed ${errorMessage}"
+                }
+            }
+        }
+    }
+
+    test("Should fail when multiple normalized tuples map to the same requested contig") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'single_chr1_a__chr1', source: 'cohort', source_id: 'single_chr1_a', source_vcf_name: 'single_contig_chr1.vcf.gz', source_index_name: 'single_contig_chr1.vcf.gz.tbi', source_contig_count: 1, contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                    ],
+                    [
+                        [id: 'single_chr1_b__chr1', source: 'cohort', source_id: 'single_chr1_b', source_vcf_name: 'single_contig_chr1.vcf.gz', source_index_name: 'single_contig_chr1.vcf.gz.tbi', source_contig_count: 1, contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1],
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
+                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                    ]
+                )
+                input[1] = Channel.value(['chr1'])
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains("Duplicate normalized VCFs for requested contig 'chr1'") : "expected duplicate chr1 error observed ${errorMessage}"
+                }
+            }
+        }
+    }
+}

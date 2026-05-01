@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["input", "outdir"],
+            "required": ["input", "requested_contigs_file", "fasta", "outdir"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -19,9 +19,27 @@
                     "schema": "assets/schema_input.json",
                     "mimetype": "text/csv",
                     "pattern": "^\\S+\\.csv$",
-                    "description": "Path to comma-separated file containing information about the samples in the experiment.",
-                    "help_text": "You will need to create a design file with information about the samples in your experiment before running the pipeline. Use this parameter to specify its location. It has to be a comma-separated file with 3 columns, and a header row.",
+                    "description": "Path to comma-separated manifest file containing one source VCF/index pair per row.",
+                    "help_text": "Provide a comma-separated manifest with 3 columns and a header row: source, vcf, and tbi. Each row identifies one explicit indexed VCF input pair.",
                     "fa_icon": "fas fa-file-csv"
+                },
+                "requested_contigs_file": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+$",
+                    "description": "Path to a text file listing requested contigs, one contig per line.",
+                    "help_text": "Provide a plain text file with one requested contig per line. This file is applied to all manifest rows in the current normalization stage.",
+                    "fa_icon": "fas fa-list"
+                },
+                "fasta": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+$",
+                    "description": "Reference FASTA used for single-source VCF normalization.",
+                    "help_text": "Provide the reference FASTA used by bcftools norm to split multiallelic variants and normalize reference alleles.",
+                    "fa_icon": "fas fa-dna"
                 },
                 "outdir": {
                     "type": "string",

@@ -99,40 +99,43 @@ nextflow_workflow {
         }
 
         then {
-            def observedGroupedTuples = workflow.out.contig_source_pairs.collect { tuple -> [
-                meta: tuple[0],
-                vcf : new File(tuple[1]),
-                tbi : new File(tuple[2]),
-                plan_list: tuple[3]
-            ] }
-            def observedContigs = observedGroupedTuples.collectMany { tuple ->
-                tuple.plan_list.collect { plan -> plan.contig }
+            def expectedBySourceId = [
+                single_chr1: [
+                    vcf               : 'single_contig_chr1.vcf.gz',
+                    tbi               : 'single_contig_chr1.vcf.gz.tbi',
+                    source_contig_count: 1,
+                    plan_list         : [[contig: 'chr1', region_start: 1, region_end: 248956422, record_count: 1]]
+                ],
+                single_chrX: [
+                    vcf               : 'single_contig_chrX.vcf.gz',
+                    tbi               : 'single_contig_chrX.vcf.gz.tbi',
+                    source_contig_count: 1,
+                    plan_list         : [[contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1]]
+                ]
+            ]
+            def observedBySourceId = workflow.out.contig_source_pairs.collectEntries { tuple ->
+                def meta = tuple[0]
+                [
+                    (meta.id): [
+                        vcf               : new File(tuple[1]).name,
+                        tbi               : new File(tuple[2]).name,
+                        source_contig_count: meta.source_contig_count,
+                        plan_list         : tuple[3]
+                    ]
+                ]
             }
-            def observedIds = observedGroupedTuples.collect { tuple -> tuple.meta.id }
-            def observedInputFileNames = observedGroupedTuples.collect { tuple -> tuple.vcf.name }
-            def observedIndexFileNames = observedGroupedTuples.collect { tuple -> tuple.tbi.name }
-            def observedFileContigPairs = observedGroupedTuples.collectMany { tuple ->
-                tuple.plan_list.collect { plan -> [input_vcf_name: tuple.vcf.name, contig: plan.contig] }
-            }
-            def observedGroupedPlanLists = observedGroupedTuples.collect { tuple -> tuple.plan_list }
             def inspectionFiles = workflow.out.inspection.collect { tuple -> new File(tuple[1]) }
 
             if (System.getenv('NFT_VERBOSE_CHECKS') == '1') {
-                println "multi-vcf grouped plan lists ${observedGroupedPlanLists}"
-                println "multi-vcf file contig pairs ${observedFileContigPairs}"
+                println "multi-vcf grouped tuples ${observedBySourceId}"
             }
 
             assertAll(
                 { assert workflow.success },
                 { assert workflow.out.inspection.size() == 2 : "expected two inspection artifacts observed ${workflow.out.inspection.size()}" },
                 { assert workflow.out.contig_source_pairs.size() == 2 : "expected two grouped source tuples observed ${workflow.out.contig_source_pairs.size()}" },
-                { assert observedContigs == ['chr1', 'chrX'] : "expected contigs ['chr1', 'chrX'] observed ${observedContigs}" },
-                { assert observedIds == ['single_chr1', 'single_chrX'] : "expected original ids ['single_chr1', 'single_chrX'] observed ${observedIds}" },
-                { assert observedInputFileNames == ['single_contig_chr1.vcf.gz', 'single_contig_chrX.vcf.gz'] : "expected input file names ['single_contig_chr1.vcf.gz', 'single_contig_chrX.vcf.gz'] observed ${observedInputFileNames}" },
-                { assert observedIndexFileNames == ['single_contig_chr1.vcf.gz.tbi', 'single_contig_chrX.vcf.gz.tbi'] : "expected index file names ['single_contig_chr1.vcf.gz.tbi', 'single_contig_chrX.vcf.gz.tbi'] observed ${observedIndexFileNames}" },
-                { assert observedGroupedTuples.every { tuple -> tuple.plan_list.size() == 1 } : "expected one contig plan per grouped tuple observed ${observedGroupedTuples.collect { tuple -> tuple.plan_list.size() }}" },
-                { assert observedGroupedTuples.collect { tuple -> tuple.meta.source_contig_count } == [1, 1] : "expected source_contig_count [1, 1] observed ${observedGroupedTuples.collect { tuple -> tuple.meta.source_contig_count }}" },
-                { assert observedGroupedTuples.collectMany { tuple -> tuple.plan_list.collect { plan -> plan.region_end } } == [248956422, 156040895] : "expected contig end coordinates [248956422, 156040895] observed ${observedGroupedTuples.collectMany { tuple -> tuple.plan_list.collect { plan -> plan.region_end } }}" },
+                { assert observedBySourceId.keySet() == ['single_chr1', 'single_chrX'] as Set : "expected source ids ['single_chr1', 'single_chrX'] observed ${observedBySourceId.keySet()}" },
+                { assert observedBySourceId == expectedBySourceId : "expected grouped tuples ${expectedBySourceId} observed ${observedBySourceId}" },
                 { assert inspectionFiles.every { file -> file.text.contains('contig\tstart\tend\trecord_count') } : "expected inspection files to include contig region columns observed ${inspectionFiles*.text}" }
             )
         }

@@ -49,38 +49,70 @@ nextflow_workflow {
                     [contig: 'chrX', region_start: 1, region_end: 156040895, record_count: 1]
                 ]
             ]
-            def observedTuples = workflow.out.normalized_tuples.collect { tuple -> [
-                meta: tuple[0],
-                vcf : new File(tuple[1]),
-                tbi : new File(tuple[2])
-            ] }.sort { left, right -> left.meta.contig <=> right.meta.contig }
-            def observedContigs = observedTuples.collect { tuple -> tuple.meta.contig }
-            def observedIds = observedTuples.collect { tuple -> tuple.meta.id }
-            def observedSourceVcfNames = observedTuples.collect { tuple -> tuple.meta.source_vcf_name }.unique()
-            def observedSourceIndexNames = observedTuples.collect { tuple -> tuple.meta.source_index_name }.unique()
-            def observedSplitFileNames = observedTuples.collect { tuple -> tuple.vcf.name }
-            def observedSplitIndexNames = observedTuples.collect { tuple -> tuple.tbi.name }
-            def observedSplitContigs = observedTuples.collect { tuple ->
-                readGzipVariantContigs(tuple.vcf)
+            def expectedByContig = [
+                chr1: [
+                    id               : 'multi_contig__chr1',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chr1.vcf.gz',
+                    tbi              : 'multi_contig.chr1.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chr1']
+                ],
+                chr2: [
+                    id               : 'multi_contig__chr2',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chr2.vcf.gz',
+                    tbi              : 'multi_contig.chr2.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chr2']
+                ],
+                chr3: [
+                    id               : 'multi_contig__chr3',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chr3.vcf.gz',
+                    tbi              : 'multi_contig.chr3.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chr3']
+                ],
+                chrX: [
+                    id               : 'multi_contig__chrX',
+                    source_vcf_name  : 'multi_contig_input.vcf.gz',
+                    source_index_name: 'multi_contig_input.vcf.gz.tbi',
+                    vcf              : 'multi_contig.chrX.vcf.gz',
+                    tbi              : 'multi_contig.chrX.vcf.gz.tbi',
+                    source_contig_count: 5,
+                    variant_contigs  : ['chrX']
+                ]
+            ]
+            def observedByContig = workflow.out.normalized_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                def vcf = new File(tuple[1])
+                def tbi = new File(tuple[2])
+                [
+                    (meta.contig): [
+                        id                 : meta.id,
+                        source_vcf_name    : meta.source_vcf_name,
+                        source_index_name  : meta.source_index_name,
+                        vcf                : vcf.name,
+                        tbi                : tbi.name,
+                        source_contig_count: meta.source_contig_count,
+                        variant_contigs    : readGzipVariantContigs(vcf)
+                    ]
+                ]
             }
 
             println "grouped source tuple meta ${groupedSourceTuple[0]}"
             println "grouped source tuple files ${groupedSourceTuple[1].name} ${groupedSourceTuple[2].name}"
             println "grouped contig plan list ${groupedSourceTuple[3]}"
-            println "normalized output VCFs ${observedSplitFileNames}"
-            println "normalized output indexes ${observedSplitIndexNames}"
-            println "normalized output meta ${observedTuples.collect { tuple -> tuple.meta }}"
+            println "normalized output tuples ${observedByContig}"
 
             assertAll(
                 { assert workflow.success },
-                { assert observedContigs == ['chr1', 'chr2', 'chr3', 'chrX'] : "expected requested contigs ['chr1', 'chr2', 'chr3', 'chrX'] observed ${observedContigs}" },
-                { assert observedIds == ['multi_contig__chr1', 'multi_contig__chr2', 'multi_contig__chr3', 'multi_contig__chrX'] : "expected contig-qualified ids observed ${observedIds}" },
-                { assert observedSourceVcfNames == ['multi_contig_input.vcf.gz'] : "expected original source VCF name multi_contig_input.vcf.gz observed ${observedSourceVcfNames}" },
-                { assert observedSourceIndexNames == ['multi_contig_input.vcf.gz.tbi'] : "expected original source index name multi_contig_input.vcf.gz.tbi observed ${observedSourceIndexNames}" },
-                { assert observedSplitFileNames == ['multi_contig.chr1.vcf.gz', 'multi_contig.chr2.vcf.gz', 'multi_contig.chr3.vcf.gz', 'multi_contig.chrX.vcf.gz'] : "expected split VCF file names observed ${observedSplitFileNames}" },
-                { assert observedSplitIndexNames == ['multi_contig.chr1.vcf.gz.tbi', 'multi_contig.chr2.vcf.gz.tbi', 'multi_contig.chr3.vcf.gz.tbi', 'multi_contig.chrX.vcf.gz.tbi'] : "expected split index file names observed ${observedSplitIndexNames}" },
-                { assert observedTuples.every { tuple -> tuple.meta.source_contig_count == 5 } : "expected source_contig_count 5 for each split tuple observed ${observedTuples.collect { tuple -> tuple.meta.source_contig_count }}" },
-                { assert observedSplitContigs == [['chr1'], ['chr2'], ['chr3'], ['chrX']] : "expected one contig per split VCF observed ${observedSplitContigs}" }
+                { assert observedByContig.keySet() == ['chr1', 'chr2', 'chr3', 'chrX'] as Set : "expected requested contigs ['chr1', 'chr2', 'chr3', 'chrX'] observed ${observedByContig.keySet()}" },
+                { assert observedByContig == expectedByContig : "expected normalized output tuples ${expectedByContig} observed ${observedByContig}" }
             )
         }
     }
@@ -119,28 +151,44 @@ nextflow_workflow {
                             .unique()
                     }
             }
-            def observedTuples = workflow.out.normalized_tuples.collect { tuple -> [
-                meta: tuple[0],
-                vcf : new File(tuple[1]),
-                tbi : new File(tuple[2])
-            ] }.sort { left, right -> left.meta.contig <=> right.meta.contig }
-            def observedContigs = observedTuples.collect { tuple -> tuple.meta.contig }
-            def observedIds = observedTuples.collect { tuple -> tuple.meta.id }
-            def observedVcfNames = observedTuples.collect { tuple -> tuple.vcf.name }
-            def observedIndexNames = observedTuples.collect { tuple -> tuple.tbi.name }
-            def observedSourceVcfNames = observedTuples.collect { tuple -> tuple.meta.source_vcf_name }
-            def observedSourceIndexNames = observedTuples.collect { tuple -> tuple.meta.source_index_name }
-            def observedVariantContigs = observedTuples.collect { tuple -> readGzipVariantContigs(tuple.vcf) }
+            def expectedByContig = [
+                chr1: [
+                    id               : 'single_chr1__chr1',
+                    vcf              : 'single_contig_chr1.vcf.gz',
+                    tbi              : 'single_contig_chr1.vcf.gz.tbi',
+                    source_vcf_name  : 'single_contig_chr1.vcf.gz',
+                    source_index_name: 'single_contig_chr1.vcf.gz.tbi',
+                    variant_contigs  : ['chr1']
+                ],
+                chrX: [
+                    id               : 'single_chrX__chrX',
+                    vcf              : 'single_contig_chrX.vcf.gz',
+                    tbi              : 'single_contig_chrX.vcf.gz.tbi',
+                    source_vcf_name  : 'single_contig_chrX.vcf.gz',
+                    source_index_name: 'single_contig_chrX.vcf.gz.tbi',
+                    variant_contigs  : ['chrX']
+                ]
+            ]
+            def observedByContig = workflow.out.normalized_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                def vcf = new File(tuple[1])
+                def tbi = new File(tuple[2])
+                [
+                    (meta.contig): [
+                        id               : meta.id,
+                        vcf              : vcf.name,
+                        tbi              : tbi.name,
+                        source_vcf_name  : meta.source_vcf_name,
+                        source_index_name: meta.source_index_name,
+                        variant_contigs  : readGzipVariantContigs(vcf)
+                    ]
+                ]
+            }
 
             assertAll(
                 { assert workflow.success },
-                { assert observedContigs == ['chr1', 'chrX'] : "expected contigs ['chr1', 'chrX'] observed ${observedContigs}" },
-                { assert observedIds == ['single_chr1__chr1', 'single_chrX__chrX'] : "expected contig-qualified ids observed ${observedIds}" },
-                { assert observedVcfNames == ['single_contig_chr1.vcf.gz', 'single_contig_chrX.vcf.gz'] : "expected pass-through VCF file names observed ${observedVcfNames}" },
-                { assert observedIndexNames == ['single_contig_chr1.vcf.gz.tbi', 'single_contig_chrX.vcf.gz.tbi'] : "expected pass-through index file names observed ${observedIndexNames}" },
-                { assert observedSourceVcfNames == ['single_contig_chr1.vcf.gz', 'single_contig_chrX.vcf.gz'] : "expected original source VCF names observed ${observedSourceVcfNames}" },
-                { assert observedSourceIndexNames == ['single_contig_chr1.vcf.gz.tbi', 'single_contig_chrX.vcf.gz.tbi'] : "expected original source index names observed ${observedSourceIndexNames}" },
-                { assert observedVariantContigs == [['chr1'], ['chrX']] : "expected pass-through files to remain single-contig observed ${observedVariantContigs}" }
+                { assert observedByContig.keySet() == ['chr1', 'chrX'] as Set : "expected contigs ['chr1', 'chrX'] observed ${observedByContig.keySet()}" },
+                { assert observedByContig == expectedByContig : "expected pass-through tuples ${expectedByContig} observed ${observedByContig}" }
             )
         }
     }

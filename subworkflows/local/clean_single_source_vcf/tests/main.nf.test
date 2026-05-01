@@ -1,0 +1,452 @@
+import AncestryPcaTestSupport
+
+def queryVariantIds = AncestryPcaTestSupport.&queryVariantIds
+def queryVariantRecords = AncestryPcaTestSupport.&queryVariantRecords
+def querySampleGenotypes = AncestryPcaTestSupport.&querySampleGenotypes
+def queryGenotypes = AncestryPcaTestSupport.&queryGenotypes
+def printVerboseTransform = AncestryPcaTestSupport.&printVerboseTransform
+def printVerboseNote = AncestryPcaTestSupport.&printVerboseNote
+
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/clean_single_source_vcf/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def readFastaBase = { fastaFile, contig, position ->
+    AncestryPcaTestSupport.readFastaBase(fastaFile, contig, position)
+}
+
+nextflow_workflow {
+
+    name "Test Workflow CLEAN_SINGLE_SOURCE_VCF"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "CLEAN_SINGLE_SOURCE_VCF"
+
+    test("Should split a multiallelic chr1 site into biallelic variant IDs") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of([
+                    [id: 'single_chr1__chr1', source: 'cohort', contig: 'chr1'],
+                    file(fixtureDir + '/multiallelic_chr1.vcf.gz', checkIfExists: true),
+                    file(fixtureDir + '/multiallelic_chr1.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def inputRecords = queryVariantRecords(resolveFixtureFile('multiallelic_chr1.vcf.gz'))
+
+            def observedTuples = workflow.out.cleaned_tuples.collect { tuple ->
+                def meta = tuple[0]
+                [
+                    id        : meta.id,
+                    contig    : meta.contig,
+                    vcf       : new File(tuple[1].toString()).name,
+                    idx       : new File(tuple[2].toString()).name,
+                    variantIds: queryVariantIds(tuple[1]),
+                    records   : queryVariantRecords(tuple[1])
+                ]
+            }
+            def observedTuple = observedTuples ? observedTuples[0] : [:]
+            def duplicateCountFiles = workflow.out.duplicate_counts.collect { tuple ->
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                new File(duplicateCountsPath).text
+            }
+            def duplicateCounts = duplicateCountFiles ? duplicateCountFiles[0] : null
+
+            printVerboseTransform(
+                'multiallelic split',
+                { inputRecords.find { it.contains('legacy_multi') } },
+                { observedTuple.records }
+            )
+            printVerboseNote('multiallelic split duplicate counts', duplicateCounts ?: 'none')
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one cleaned chr1 tuple observed ${observedTuples.size()}" },
+                { assert duplicateCountFiles.size() == 1 : "expected one duplicate-count artifact observed ${duplicateCountFiles.size()}" },
+                { assert observedTuple.contig == 'chr1' : "expected chr1 cleaned tuple observed ${observedTuple.contig}" },
+                { assert observedTuple.vcf.endsWith('.vcf.gz') : "expected chr1 VCF output observed ${observedTuple.vcf}" },
+                { assert observedTuple.idx.endsWith('.csi') || observedTuple.idx.endsWith('.tbi') : "expected VCF index observed ${observedTuple.idx}" },
+                { assert observedTuple.variantIds == ['chr1:101:A:G', 'chr1:101:A:T', 'chr1:150:A:C'] : "expected chr1 multiallelic split IDs observed ${observedTuple.variantIds}" },
+                { assert duplicateCounts == '' : "expected no duplicate IDs observed ${duplicateCounts}" }
+            )
+        }
+    }
+
+    test("Should standardize a variant ID") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of([
+                    [id: 'single_chrX__chrX', source: 'cohort', contig: 'chrX'],
+                    file(fixtureDir + '/standardize_variant_id_chrX.vcf.gz', checkIfExists: true),
+                    file(fixtureDir + '/standardize_variant_id_chrX.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def observedTuples = workflow.out.cleaned_tuples.collect { tuple ->
+                def meta = tuple[0]
+                [
+                    id        : meta.id,
+                    contig    : meta.contig,
+                    vcf       : new File(tuple[1].toString()).name,
+                    idx       : new File(tuple[2].toString()).name,
+                    variantIds: queryVariantIds(tuple[1])
+                ]
+            }
+            def observedTuple = observedTuples ? observedTuples[0] : [:]
+            def duplicateCountFiles = workflow.out.duplicate_counts.collect { tuple ->
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                new File(duplicateCountsPath).text
+            }
+            def duplicateCounts = duplicateCountFiles ? duplicateCountFiles[0] : null
+
+            printVerboseTransform(
+                'variant-id standardized',
+                'chrX\t404\tT\tC\tlegacy_chrX\tsample1=0/1;',
+                ['chrX\t404\tT\tC\tchrX:404:T:C\tsample1=0/1;']
+            )
+            printVerboseNote('variant-id standardized unchanged', 'chrX\t410\tT\tG\tchrX:410:T:G\tsample1=0/1;')
+            printVerboseNote('variant-id standardized duplicate counts', duplicateCounts ?: 'none')
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one cleaned chrX tuple observed ${observedTuples.size()}" },
+                { assert duplicateCountFiles.size() == 1 : "expected one duplicate-count artifact observed ${duplicateCountFiles.size()}" },
+                { assert observedTuple.contig == 'chrX' : "expected chrX cleaned tuple observed ${observedTuple.contig}" },
+                { assert observedTuple.vcf.endsWith('.vcf.gz') : "expected chrX VCF output observed ${observedTuple.vcf}" },
+                { assert observedTuple.idx.endsWith('.csi') || observedTuple.idx.endsWith('.tbi') : "expected VCF index observed ${observedTuple.idx}" },
+                { assert observedTuple.variantIds == ['chrX:404:T:C', 'chrX:410:T:G'] : "expected one standardized and one unchanged chrX variant ID observed ${observedTuple.variantIds}" },
+                { assert duplicateCounts == '' : "expected no duplicate IDs observed ${duplicateCounts}" }
+            )
+        }
+    }
+
+    test("Should clean multiple input sources in one invocation") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of(
+                    [
+                        [id: 'standardize_variant_id_chrX_a__chrX', source: 'cohort', contig: 'chrX'],
+                        file(fixtureDir + '/standardize_variant_id_chrX.vcf.gz', checkIfExists: true),
+                        file(fixtureDir + '/standardize_variant_id_chrX.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'standardize_variant_id_chrX_b__chrX', source: 'cohort', contig: 'chrX'],
+                        file(fixtureDir + '/standardize_variant_id_chrX.vcf.gz', checkIfExists: true),
+                        file(fixtureDir + '/standardize_variant_id_chrX.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def observedById = workflow.out.cleaned_tuples.collectEntries { tuple ->
+                def meta = tuple[0]
+                [
+                    (meta.id): [
+                        contig    : meta.contig,
+                        vcf       : new File(tuple[1].toString()).name,
+                        idx       : new File(tuple[2].toString()).name,
+                        variantIds: queryVariantIds(tuple[1])
+                    ]
+                ]
+            }
+            def duplicateCountsById = workflow.out.duplicate_counts.collectEntries { tuple ->
+                def meta = tuple[0]
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                [(meta.id): new File(duplicateCountsPath).text]
+            }
+
+            printVerboseTransform(
+                'multi-input representative',
+                'chrX\t404\tT\tC\tlegacy_chrX\tsample1=0/1;',
+                ['chrX\t404\tT\tC\tchrX:404:T:C\tsample1=0/1;']
+            )
+            printVerboseNote('multi-input cleaned tuple ids', { observedById.keySet().sort().join(', ') })
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedById.keySet() == ['standardize_variant_id_chrX_a__chrX', 'standardize_variant_id_chrX_b__chrX'] as Set : "expected two cleaned tuple ids observed ${observedById.keySet()}" },
+                { assert observedById.values()*.contig.every { it == 'chrX' } : "expected chrX outputs observed ${observedById.values()*.contig}" },
+                { assert observedById.values()*.vcf.every { it.endsWith('.vcf.gz') } : "expected VCF outputs observed ${observedById.values()*.vcf}" },
+                { assert observedById.values()*.idx.every { it.endsWith('.csi') || it.endsWith('.tbi') } : "expected VCF indexes observed ${observedById.values()*.idx}" },
+                { assert observedById.values()*.variantIds.every { it == ['chrX:404:T:C', 'chrX:410:T:G'] } : "expected both cleaned tuples to preserve the same standardized IDs observed ${observedById.values()*.variantIds}" },
+                { assert duplicateCountsById.values().every { it == '' } : "expected no duplicate IDs observed ${duplicateCountsById}" }
+            )
+        }
+    }
+
+    test("Should fix haploid and diploid chrX genotypes") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of([
+                    [id: 'fixploidy_chrX__chrX', source: 'cohort', contig: 'chrX'],
+                    file(fixtureDir + '/fixploidy_chrX_haploid_and_diploid.vcf.gz', checkIfExists: true),
+                    file(fixtureDir + '/fixploidy_chrX_haploid_and_diploid.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def observedTuples = workflow.out.cleaned_tuples.collect { tuple ->
+                def meta = tuple[0]
+                [
+                    id       : meta.id,
+                    contig   : meta.contig,
+                    vcf      : new File(tuple[1].toString()).name,
+                    idx      : new File(tuple[2].toString()).name,
+                    variantIds: queryVariantIds(tuple[1]),
+                    genotypes : querySampleGenotypes(tuple[1])
+                ]
+            }
+            def observedTuple = observedTuples ? observedTuples[0] : [:]
+            def duplicateCountFiles = workflow.out.duplicate_counts.collect { tuple ->
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                new File(duplicateCountsPath).text
+            }
+            def duplicateCounts = duplicateCountFiles ? duplicateCountFiles[0] : null
+
+            printVerboseTransform(
+                'fixploidy',
+                'chrX\t404\tT\tC\tchrX:404:T:C\thaploid=1;diploid=0/1;',
+                ['chrX\t404\tT\tC\tchrX:404:T:C\thaploid=1|1;diploid=0/1;']
+            )
+            printVerboseNote('fixploidy duplicate counts', duplicateCounts ?: 'none')
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one cleaned chrX ploidy tuple observed ${observedTuples.size()}" },
+                { assert duplicateCountFiles.size() == 1 : "expected one duplicate-count artifact observed ${duplicateCountFiles.size()}" },
+                { assert observedTuple.contig == 'chrX' : "expected chrX cleaned tuple observed ${observedTuple.contig}" },
+                { assert observedTuple.vcf.endsWith('.vcf.gz') : "expected chrX VCF output observed ${observedTuple.vcf}" },
+                { assert observedTuple.idx.endsWith('.csi') || observedTuple.idx.endsWith('.tbi') : "expected VCF index observed ${observedTuple.idx}" },
+                { assert observedTuple.variantIds == ['chrX:404:T:C'] : "expected chrX variant ID observed ${observedTuple.variantIds}" },
+                { assert observedTuple.genotypes == ['haploid=1|1;diploid=0/1;'] : "expected haploid and diploid chrX genotypes after fixploidy observed ${observedTuple.genotypes}" },
+                { assert duplicateCounts == '' : "expected no duplicate IDs observed ${duplicateCounts}" }
+            )
+        }
+    }
+
+    test("Should flip REF and ALT to match the reference FASTA") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of([
+                    [id: 'flip_ref_alt_chr1__chr1', source: 'cohort', contig: 'chr1'],
+                    file(fixtureDir + '/flip_ref_alt_to_match_fasta_chr1.vcf.gz', checkIfExists: true),
+                    file(fixtureDir + '/flip_ref_alt_to_match_fasta_chr1.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def observedTuples = workflow.out.cleaned_tuples.collect { tuple ->
+                def meta = tuple[0]
+                [
+                    id       : meta.id,
+                    contig   : meta.contig,
+                    vcf      : new File(tuple[1].toString()).name,
+                    idx      : new File(tuple[2].toString()).name,
+                    variantIds: queryVariantIds(tuple[1]),
+                    genotypes : queryGenotypes(tuple[1])
+                ]
+            }
+            def observedTuple = observedTuples ? observedTuples[0] : [:]
+            def duplicateCountFiles = workflow.out.duplicate_counts.collect { tuple ->
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                new File(duplicateCountsPath).text
+            }
+            def duplicateCounts = duplicateCountFiles ? duplicateCountFiles[0] : null
+
+            printVerboseNote('flip-ref FASTA reference', {
+                def referenceBase = readFastaBase(resolveFixtureFile('test_reference.fa'), 'chr1', 101)
+                "chr1\t101\t${referenceBase}"
+            })
+            printVerboseTransform(
+                'flip-ref',
+                'chr1\t101\tG\tA\tflip_ref_alt\t0/1',
+                ['chr1\t101\tA\tG\tchr1:101:A:G\t1/0']
+            )
+            printVerboseNote('flip-ref duplicate counts', duplicateCounts ?: 'none')
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one cleaned flip-ref tuple observed ${observedTuples.size()}" },
+                { assert duplicateCountFiles.size() == 1 : "expected one duplicate-count artifact observed ${duplicateCountFiles.size()}" },
+                { assert observedTuple.contig == 'chr1' : "expected chr1 cleaned tuple observed ${observedTuple.contig}" },
+                { assert observedTuple.vcf.endsWith('.vcf.gz') : "expected chr1 VCF output observed ${observedTuple.vcf}" },
+                { assert observedTuple.idx.endsWith('.csi') || observedTuple.idx.endsWith('.tbi') : "expected VCF index observed ${observedTuple.idx}" },
+                { assert observedTuple.variantIds == ['chr1:101:A:G'] : "expected flipped chr1 variant ID observed ${observedTuple.variantIds}" },
+                { assert observedTuple.genotypes == ['1/0'] : "expected genotype to flip with REF/ALT correction observed ${observedTuple.genotypes}" },
+                { assert duplicateCounts == '' : "expected no duplicate IDs observed ${duplicateCounts}" }
+            )
+        }
+    }
+
+    test("Should fail on duplicate variant IDs after ID standardization") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of([
+                    [id: 'duplicate_chr1__chr1', source: 'cohort', contig: 'chr1'],
+                    file(fixtureDir + '/duplicate_ids_chr1.vcf.gz', checkIfExists: true),
+                    file(fixtureDir + '/duplicate_ids_chr1.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def findDuplicateCountsFile = { artifactFileName ->
+                def artifactRoot = new File('.nf-test/tests')
+                def matchingArtifacts = []
+
+                artifactRoot.eachFileRecurse { file ->
+                    if (file.isFile() && file.name == artifactFileName) {
+                        matchingArtifacts << file
+                    }
+                }
+
+                if (!matchingArtifacts) {
+                    throw new RuntimeException("Could not find duplicate-count artifact ${artifactFileName} under ${artifactRoot.absolutePath}")
+                }
+
+                matchingArtifacts.max { it.lastModified() }
+            }
+
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains("Duplicate variant IDs detected for 'duplicate_chr1__chr1'") : "expected duplicate ID failure observed ${errorMessage}"
+                    def duplicateCountsFile = findDuplicateCountsFile('duplicate_chr1__chr1.duplicate_id_counts.txt')
+                    printVerboseNote('duplicate-id standardized before', 'chr1\t101\tA\tG\t.\t0/1')
+                    printVerboseNote('duplicate-id standardized after', duplicateCountsFile.text.trim())
+                    assert duplicateCountsFile.text == '2\tchr1:101:A:G\n' : "expected duplicate-count artifact content observed ${duplicateCountsFile.text}"
+                }
+            }
+        }
+    }
+
+    test("Should fail when multiallelic splitting creates duplicate variant IDs") {
+
+        when {
+            workflow {
+                """
+                def fixtureDir = new File("${projectDir}/tests/fixtures").exists()
+                    ? "${projectDir}/tests/fixtures"
+                    : "${projectDir}/subworkflows/local/clean_single_source_vcf/tests/fixtures"
+
+                input[0] = Channel.of([
+                    [id: 'duplicate_after_split_chr1__chr1', source: 'cohort', contig: 'chr1'],
+                    file(fixtureDir + '/duplicate_ids_after_split_chr1.vcf.gz', checkIfExists: true),
+                    file(fixtureDir + '/duplicate_ids_after_split_chr1.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value([
+                    [id: 'reference'],
+                    file(fixtureDir + '/test_reference.fa', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            def findDuplicateCountsFile = { artifactFileName ->
+                def artifactRoot = new File('.nf-test/tests')
+                def matchingArtifacts = []
+
+                artifactRoot.eachFileRecurse { file ->
+                    if (file.isFile() && file.name == artifactFileName) {
+                        matchingArtifacts << file
+                    }
+                }
+
+                if (!matchingArtifacts) {
+                    throw new RuntimeException("Could not find duplicate-count artifact ${artifactFileName} under ${artifactRoot.absolutePath}")
+                }
+
+                matchingArtifacts.max { it.lastModified() }
+            }
+
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains("Duplicate variant IDs detected for 'duplicate_after_split_chr1__chr1': chr1:101:A:G") : "expected duplicate-after-split failure observed ${errorMessage}"
+                    def duplicateCountsFile = findDuplicateCountsFile('duplicate_after_split_chr1__chr1.duplicate_id_counts.txt')
+                    printVerboseNote('duplicate-after-split before', 'chr1\t101\tA\tG,T\t.\t1/2')
+                    printVerboseNote('duplicate-after-split after', duplicateCountsFile.text.trim())
+                    assert duplicateCountsFile.text == '2\tchr1:101:A:G\n' : "expected duplicate-count artifact content observed ${duplicateCountsFile.text}"
+                }
+            }
+        }
+    }
+}

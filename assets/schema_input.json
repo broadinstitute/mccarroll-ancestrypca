@@ -7,27 +7,27 @@
     "items": {
         "type": "object",
         "properties": {
-            "sample": {
+            "source": {
                 "type": "string",
                 "pattern": "^\\S+$",
-                "errorMessage": "Sample name must be provided and cannot contain spaces",
+                "errorMessage": "Source name must be provided and cannot contain spaces",
                 "meta": ["id"]
             },
-            "fastq_1": {
+            "vcf": {
                 "type": "string",
                 "format": "file-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 1 must be provided, cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.vcf\\.gz$",
+                "errorMessage": "VCF path must be provided, cannot contain spaces, and must have extension '.vcf.gz'"
             },
-            "fastq_2": {
+            "tbi": {
                 "type": "string",
                 "format": "file-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.f(ast)?q\\.gz$",
-                "errorMessage": "FastQ file for reads 2 cannot contain spaces and must have extension '.fq.gz' or '.fastq.gz'"
+                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.vcf\\.gz\\.tbi$",
+                "errorMessage": "Index path must be provided, cannot contain spaces, and must have extension '.vcf.gz.tbi'"
             }
         },
-        "required": ["sample", "fastq_1"]
+        "required": ["source", "vcf", "tbi"]
     }
 }
