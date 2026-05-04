@@ -48,6 +48,22 @@
                     "help_text": "Provide the reference FASTA used by bcftools norm to split multiallelic variants and normalize reference alleles.",
                     "fa_icon": "fas fa-dna"
                 },
+                "split_x_start": {
+                    "type": "integer",
+                    "default": 2781479,
+                    "minimum": 1,
+                    "description": "Start coordinate for PLINK split-X handling.",
+                    "help_text": "Provide the inclusive start coordinate used in the PLINK --split-x import step.",
+                    "fa_icon": "fas fa-ruler-horizontal"
+                },
+                "split_x_end": {
+                    "type": "integer",
+                    "default": 155701383,
+                    "minimum": 1,
+                    "description": "End coordinate for PLINK split-X handling.",
+                    "help_text": "Provide the inclusive end coordinate used in the PLINK --split-x import step.",
+                    "fa_icon": "fas fa-ruler-horizontal"
+                },
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",

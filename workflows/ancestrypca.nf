@@ -11,6 +11,7 @@ include { CLEAN_SINGLE_SOURCE_VCF as CLEAN_SINGLE_SOURCE_VCF_A } from '../subwor
 include { CLEAN_SINGLE_SOURCE_VCF as CLEAN_SINGLE_SOURCE_VCF_B } from '../subworkflows/local/clean_single_source_vcf/main'
 include { MERGE_COMMON_VARIANTS_PER_CONTIG } from '../subworkflows/local/merge_common_variants_per_contig/main'
 include { CONCAT_COMMON_VARIANTS } from '../subworkflows/local/concat_common_variants/main'
+include { CONVERT_COMMON_VCF_TO_PLINK } from '../subworkflows/local/convert_common_vcf_to_plink/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -51,6 +52,11 @@ workflow ANCESTRYPCA {
     // Input: params.ignore_requested_contig_order_validation boolean.
     // Emits: value channel containing one boolean controlling concat contig-order validation strictness.
     ch_ignore_requested_contig_order_validation = Channel.value(params.ignore_requested_contig_order_validation)
+
+    // Input: optional pipeline params split_x_start and split_x_end.
+    // Emits: value channels containing resolved PLINK split-X coordinates after applying workflow-local defaults.
+    ch_split_x_start = Channel.value(resolveSplitXCoordinate(params.split_x_start, 2781479, 'split_x_start'))
+    ch_split_x_end = Channel.value(resolveSplitXCoordinate(params.split_x_end, 155701383, 'split_x_end'))
 
     // Input: params.fasta path.
     // Emits: value channel containing one tuple [meta, fasta] shaped as [[id: 'reference'], path(fasta)].
@@ -118,6 +124,15 @@ workflow ANCESTRYPCA {
         ch_ignore_requested_contig_order_validation
     )
 
+    // Input: one concatenated cohort VCF tuple [meta, path(common_all_contigs.vcf.gz)].
+    // Input: workflow-provided split-X coordinates plus one concatenated cohort VCF tuple [meta, path(common_all_contigs.vcf.gz)].
+    // Emits: one PLINK dataset tuple [meta, path(bed), path(bim), path(fam)] for downstream QC and PCA leaves.
+    CONVERT_COMMON_VCF_TO_PLINK(
+        CONCAT_COMMON_VARIANTS.out.vcf,
+        ch_split_x_start,
+        ch_split_x_end
+    )
+
     // Input: version channels emitted by normalization and cleanup subworkflows.
     // Emits: one mixed versions channel containing version tuples/files from all executed leaves.
     ch_versions = ch_versions
@@ -127,6 +142,7 @@ workflow ANCESTRYPCA {
         .mix(CLEAN_SINGLE_SOURCE_VCF_B.out.versions)
         .mix(MERGE_COMMON_VARIANTS_PER_CONTIG.out.versions)
         .mix(CONCAT_COMMON_VARIANTS.out.versions)
+        .mix(CONVERT_COMMON_VCF_TO_PLINK.out.versions)
 
     //
     // Collate and save software versions
@@ -168,6 +184,7 @@ workflow ANCESTRYPCA {
     cleaned_tuples          = ch_cleaned_source_tuples              // channel: [ val(meta), path(bcf), path(csi) ]
     common_tuples           = MERGE_COMMON_VARIANTS_PER_CONTIG.out.common_tuples // channel: [ val(meta), path(common_vcf.gz) ]
     concatenated_common_vcf = CONCAT_COMMON_VARIANTS.out.vcf        // channel: [ val(meta), path(common_all_contigs.vcf.gz) ]
+    plink_tuples            = CONVERT_COMMON_VCF_TO_PLINK.out.plink_tuples // channel: [ val(meta), path(bed), path(bim), path(fam) ]
     versions                = ch_collated_versions                  // channel: [ path(ancestrypca_software_versions.yml) ]
 
 }
@@ -199,6 +216,21 @@ def validateTwoSourceManifest(rows) {
     }
 
     [rows: rows, source_order: sourceOrder]
+}
+
+def resolveSplitXCoordinate(rawValue, defaultValue, paramName) {
+    def value = rawValue == null ? defaultValue : rawValue
+
+    if (!(value instanceof Number) && !(value instanceof String)) {
+        error("ANCESTRYPCA expects --${paramName} to be an integer coordinate. Observed ${value}")
+    }
+
+    def parsedValue = value as Integer
+    if (parsedValue < 1) {
+        error("ANCESTRYPCA expects --${paramName} to be a positive integer coordinate. Observed ${parsedValue}")
+    }
+
+    parsedValue
 }
 
 /*

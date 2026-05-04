@@ -1,0 +1,210 @@
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/convert_common_vcf_to_plink/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('merged_common_all_contigs.vcf.gz').parentFile.canonicalPath
+
+def readTextLines = { filePath ->
+    new File(filePath.toString()).readLines().findAll { it }
+}
+
+def readFamRows = { famPath ->
+    readTextLines(famPath).collect { line -> line.tokenize(' \t') }
+}
+
+def readBimRows = { bimPath ->
+    readTextLines(bimPath).collect { line -> line.tokenize(' \t') }
+}
+
+def readBimRowByVariantId = { bimPath ->
+    readBimRows(bimPath).collectEntries { row -> [(row[1]): row] }
+}
+
+nextflow_workflow {
+
+    name "Test Workflow CONVERT_COMMON_VCF_TO_PLINK"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "CONVERT_COMMON_VCF_TO_PLINK"
+
+    test("Should convert one concatenated cohort VCF into one PLINK bed bim fam tuple") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__all_contigs', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/merged_common_all_contigs.vcf.gz', checkIfExists: true)
+                ])
+                input[1] = Channel.value(2781479)
+                input[2] = Channel.value(155701383)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.plink_tuples.collect { tuple ->
+                [
+                    meta: tuple[0],
+                    bed : new File(tuple[1].toString()).name,
+                    bim : new File(tuple[2].toString()).name,
+                    fam : new File(tuple[3].toString()).name,
+                    bimRows: readBimRows(tuple[2]),
+                    famRows: readFamRows(tuple[3])
+                ]
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one PLINK tuple observed ${observed.size()}" },
+                { assert observed[0].meta.id == 'kg__query__all_contigs' : "expected stable metadata id observed ${observed[0].meta}" },
+                { assert observed[0].bed == 'kg__query__all_contigs.bed' : "expected canonical bed name observed ${observed[0].bed}" },
+                { assert observed[0].bim == 'kg__query__all_contigs.bim' : "expected canonical bim name observed ${observed[0].bim}" },
+                { assert observed[0].fam == 'kg__query__all_contigs.fam' : "expected canonical fam name observed ${observed[0].fam}" },
+                { assert observed[0].bimRows.collect { it[1] } == ['chr1:101:A:G', 'chr2:202:C:T', 'chr10:1001:G:A'] : "expected imported variant ids observed ${observed[0].bimRows.collect { it[1] }}" }
+            )
+        }
+    }
+
+    test("Should convert chrX-containing merged VCF into a valid PLINK trio with split-X enabled") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__all_contigs_with_x', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/merged_common_all_contigs_with_x.vcf.gz', checkIfExists: true)
+                ])
+                input[1] = Channel.value(2781479)
+                input[2] = Channel.value(155701383)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.plink_tuples.collect { tuple ->
+                readBimRows(tuple[2]).collect { row -> row[1] }
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one PLINK tuple observed ${observed.size()}" },
+                { assert observed[0] == ['chr1:101:A:G', 'chr2:202:C:T', 'chr10:1001:G:A', 'chrX:2782000:G:A', 'chrX:3001:C:T'] : "expected both chrX variants to survive PLINK import observed ${observed}" }
+            )
+        }
+    }
+
+    test("Should encode a chrX variant outside the split region as chromosome 25 in the BIM output") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__all_contigs_with_x', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/merged_common_all_contigs_with_x.vcf.gz', checkIfExists: true)
+                ])
+                input[1] = Channel.value(2781479)
+                input[2] = Channel.value(155701383)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.plink_tuples.collect { tuple ->
+                readBimRowByVariantId(tuple[2])['chrX:3001:C:T']
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one PLINK tuple observed ${observed.size()}" },
+                { assert observed[0][0] == '25' : "expected chrX:3001:C:T to be recoded to chromosome 25 observed ${observed[0]}" }
+            )
+        }
+    }
+
+    test("Should keep a chrX variant inside the split region on chromosome 23 in the BIM output") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__all_contigs_with_x', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/merged_common_all_contigs_with_x.vcf.gz', checkIfExists: true)
+                ])
+                input[1] = Channel.value(2781479)
+                input[2] = Channel.value(155701383)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.plink_tuples.collect { tuple ->
+                readBimRowByVariantId(tuple[2])['chrX:2782000:G:A']
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one PLINK tuple observed ${observed.size()}" },
+                { assert observed[0][0] == '23' : "expected chrX:2782000:G:A to remain on chromosome 23 observed ${observed[0]}" }
+            )
+        }
+    }
+
+    test("Should fail when the merged VCF contains an unsupported extra contig") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__all_contigs_with_extra_chr', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/merged_common_all_contigs_with_extra_chr.vcf.gz', checkIfExists: true)
+                ])
+                input[1] = Channel.value(2781479)
+                input[2] = Channel.value(155701383)
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains('Invalid chromosome code') || errorMessage.contains('Extra') || errorMessage.contains('chromosome') : "expected PLINK extra-contig import failure observed ${errorMessage}"
+                }
+            }
+        }
+    }
+
+    test("Should encode FAM IDs to match the individual IDs when importing the merged VCF") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__all_contigs', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/merged_common_all_contigs.vcf.gz', checkIfExists: true)
+                ])
+                input[1] = Channel.value(2781479)
+                input[2] = Channel.value(155701383)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.plink_tuples.collect { tuple ->
+                readFamRows(tuple[3])
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one PLINK tuple observed ${observed.size()}" },
+                { assert observed[0].every { row -> row[0] == row[1] } : "expected FID to match IID for every row observed ${observed[0]}" },
+                { assert observed[0].collect { row -> row[1] } == ['KG001', 'QUERY001'] : "expected stable individual ids observed ${observed[0].collect { row -> row[1] }}" }
+            )
+        }
+    }
+}
