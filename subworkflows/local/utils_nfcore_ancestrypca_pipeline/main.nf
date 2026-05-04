@@ -37,6 +37,8 @@ workflow PIPELINE_INITIALISATION {
 
     main:
 
+    // Input: none.
+    // Emits: empty versions channel reserved for future pipeline-initialisation tool versions.
     ch_versions = channel.empty()
 
     //
@@ -77,6 +79,8 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input manifest provided through params.input
     //
 
+    // Input: nf-schema samplesheet rows shaped as [meta, vcf, tbi] from params.input.
+    // Emits: manifest row maps [source, vcf, tbi] consumed by the main ANCESTRYPCA workflow.
     channel
         .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
         .map { meta, vcf, tbi ->

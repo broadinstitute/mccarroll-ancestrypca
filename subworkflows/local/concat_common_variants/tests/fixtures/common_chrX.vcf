@@ -1,0 +1,5 @@
+##fileformat=VCFv4.2
+##contig=<ID=chrX>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	sample_01
+chrX	3001	chrX:3001:C:T	C	T	.	PASS	.	GT	0/1

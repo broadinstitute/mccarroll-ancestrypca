@@ -8,15 +8,23 @@ workflow VALIDATE_NORMALIZED_VCF_SOURCE {
     main:
     INSPECT_VCF_INDEX_PAIR(normalized_tuples)
 
+    // Input: normalized tuples [meta, path(vcf), path(tbi)] joined with inspection outputs.
+    // Emits: maps [meta, vcf, tbi, inspection] for validation-friendly access to normalized artifacts.
     ch_inspected_normalized = normalized_tuples
         .join(INSPECT_VCF_INDEX_PAIR.out.inspection)
         .map { meta, vcf, tbi, inspectionFile ->
             [meta: meta, vcf: vcf, tbi: tbi, inspection: inspectionFile]
         }
+
+    // Input: all inspected normalized tuples plus the requested contig list.
+    // Emits: one keyed validation tuple ['validation', List<inspectedTupleMap>, List<String>] for whole-workflow checks.
     ch_validation_input = ch_inspected_normalized
         .collect()
         .map { inspectedTuples -> ['validation', inspectedTuples ?: []] }
         .join(requested_list.map { requestedContigs -> ['validation', requestedContigs ?: []] })
+
+    // Input: one keyed validation tuple containing inspected normalized outputs and requested contigs.
+    // Emits: validated normalized tuples [meta, path(vcf), path(tbi)] in requested contig order.
     ch_validated_normalized = ch_validation_input
         .flatMap { _key, inspectedTuples, requestedContigs ->
             validateNormalizedTuples(inspectedTuples ?: [], requestedContigs ?: [])
