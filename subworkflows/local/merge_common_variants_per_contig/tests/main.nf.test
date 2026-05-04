@@ -1,0 +1,241 @@
+import AncestryPcaTestSupport
+
+def parseVcfRecords = AncestryPcaTestSupport.&parseVcfRecords
+def printVerboseTransform = AncestryPcaTestSupport.&printVerboseTransform
+def printVerboseNote = AncestryPcaTestSupport.&printVerboseNote
+
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/merge_common_variants_per_contig/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('kg_chr1_cleaned.bcf').parentFile.canonicalPath
+
+def successFixtureInputBlock = {
+    """
+    input[0] = Channel.of([
+        [id: 'kg_chr1__chr1', source: 'kg', contig: 'chr1'],
+        file('${fixtureDirPath}/kg_chr1_cleaned.bcf', checkIfExists: true),
+        file('${fixtureDirPath}/kg_chr1_cleaned.bcf.csi', checkIfExists: true)
+    ])
+    input[1] = Channel.of([
+        [id: 'query_chr1__chr1', source: 'query', contig: 'chr1'],
+        file('${fixtureDirPath}/query_chr1_cleaned.bcf', checkIfExists: true),
+        file('${fixtureDirPath}/query_chr1_cleaned.bcf.csi', checkIfExists: true)
+    ])
+    """
+}
+
+def readObservedCommonTuple = { workflow ->
+    def observedTuples = workflow.out.common_tuples.collect { tuple ->
+        def meta = tuple[0]
+        def outputPath = tuple[1]
+        [
+            meta   : meta,
+            name   : new File(outputPath.toString()).name,
+            records: parseVcfRecords(outputPath)
+        ]
+    }
+
+    [
+        tuples: observedTuples,
+        first : observedTuples ? observedTuples[0] : [:]
+    ]
+}
+
+def assertBigDecimalClose = { observedValue, expectedValue, message ->
+    assert observedValue != null : "${message}; observed no value"
+
+    BigDecimal observed = new BigDecimal(observedValue.toString())
+    BigDecimal expected = new BigDecimal(expectedValue.toString())
+    BigDecimal tolerance = new BigDecimal('0.000001')
+
+    assert (observed - expected).abs() <= tolerance : "${message}; expected ${expected} observed ${observed}"
+}
+
+nextflow_workflow {
+
+    name "Test Workflow MERGE_COMMON_VARIANTS_PER_CONTIG"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "MERGE_COMMON_VARIANTS_PER_CONTIG"
+
+    test("Should keep only exact allele matches shared by both sources for one contig") {
+
+        when {
+            workflow {
+                successFixtureInputBlock()
+            }
+        }
+
+        then {
+            def observed = readObservedCommonTuple(workflow)
+            def observedVariantIds = observed.first.records.collect { it.variantId }
+
+            printVerboseNote('exact-match retained ids', observedVariantIds)
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.tuples.size() == 1 : "expected one merged common tuple observed ${observed.tuples.size()}" },
+                { assert observedVariantIds == ['chr1:100:A:G', 'chr1:105:C:T'] : "expected only shared exact-match SNP ids observed ${observedVariantIds}" }
+            )
+        }
+
+    }
+
+    test("Should merge the two intersected source files into one cohort-level output containing samples from both sources") {
+
+        when {
+            workflow {
+                successFixtureInputBlock()
+            }
+        }
+
+        then {
+            def observed = readObservedCommonTuple(workflow)
+            def observedSampleNames = observed.first.records ? observed.first.records[0].sampleNames : []
+
+            printVerboseNote('merged sample names', observedSampleNames)
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.tuples.size() == 1 : "expected one merged common tuple observed ${observed.tuples.size()}" },
+                { assert observedSampleNames as Set == ['kg_01', 'kg_02', 'kg_03', 'kg_04', 'kg_05', 'query_01', 'query_02', 'query_03', 'query_04', 'query_05', 'query_06'] as Set : "expected cohort output samples from both sources observed ${observedSampleNames}" }
+            )
+        }
+
+    }
+
+    test("Should remove stale INFO AC AN AF and MAF tags refill them and filter on recomputed cohort-level MAF") {
+
+        when {
+            workflow {
+                successFixtureInputBlock()
+            }
+        }
+
+        then {
+            def observed = readObservedCommonTuple(workflow)
+            def observedById = observed.first.records ? observed.first.records.collectEntries { record -> [(record.variantId): record] } : [:]
+            def record100 = observedById['chr1:100:A:G'] ?: [infoMap: [:]]
+            def record105 = observedById['chr1:105:C:T'] ?: [infoMap: [:]]
+
+            printVerboseTransform(
+                'recomputed-maf low-frequency filtered',
+                'chr1\t110\tG\tA\tchr1:110:G:A\tstale INFO/MAF=0.500000',
+                { observed.first.records.collect { record -> "${record.chrom}\t${record.pos}\t${record.ref}\t${record.alt}\t${record.variantId}\t${record.info}" } }
+            )
+
+            assertAll(
+                { assert workflow.success },
+                { assert !observedById.containsKey('chr1:110:G:A') : "expected low-MAF cohort site to be filtered after INFO refill observed ${observedById.keySet()}" },
+                { assert record100.infoMap['AC'] == '6' : "expected recomputed AC=6 observed ${record100.infoMap}" },
+                { assert record100.infoMap['AN'] == '22' : "expected recomputed AN=22 observed ${record100.infoMap}" },
+                { assertBigDecimalClose(record100.infoMap['AF'], '0.272727', 'expected recomputed AF for chr1:100:A:G') },
+                { assertBigDecimalClose(record100.infoMap['MAF'], '0.272727', 'expected recomputed MAF for chr1:100:A:G') },
+                { assert record105.infoMap['AC'] == '7' : "expected recomputed AC=7 observed ${record105.infoMap}" },
+                { assert record105.infoMap['AN'] == '22' : "expected recomputed AN=22 observed ${record105.infoMap}" },
+                { assertBigDecimalClose(record105.infoMap['AF'], '0.318182', 'expected recomputed AF for chr1:105:C:T') },
+                { assertBigDecimalClose(record105.infoMap['MAF'], '0.318182', 'expected recomputed MAF for chr1:105:C:T') }
+            )
+        }
+
+    }
+
+    test("Should retain only PASS or missing-filter biallelic SNPs after merge") {
+
+        when {
+            workflow {
+                successFixtureInputBlock()
+            }
+        }
+
+        then {
+            def observed = readObservedCommonTuple(workflow)
+            def observedFilters = observed.first.records.collect { [id: it.variantId, filter: it.filter] }
+            def observedVariantIds = observed.first.records.collect { it.variantId }
+
+            printVerboseNote('retained filters', observedFilters)
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.tuples.size() == 1 : "expected one merged common tuple observed ${observed.tuples.size()}" },
+                { assert observed.first.records.size() == 2 : "expected exactly two retained records in the merged chr1 tuple observed ${observed.first.records.size()}" },
+                { assert observedVariantIds == ['chr1:100:A:G', 'chr1:105:C:T'] : "expected retained chr1 variant IDs observed ${observedVariantIds}" },
+                { assert observed.first.records.every { it.filter in ['PASS', '.'] } : "expected only PASS or missing filters observed ${observedFilters}" },
+                { assert observed.first.records.every { !it.alt.contains(',') } : "expected only biallelic SNPs observed ${observed.first.records.collect { it.variantId + '=' + it.alt }}" },
+                { assert observed.first.records.every { it.ref.size() == 1 && it.alt.size() == 1 } : "expected SNP alleles only observed ${observed.first.records.collect { it.variantId + '=' + it.ref + '>' + it.alt }}" }
+            )
+        }
+
+    }
+
+    test("Should fail fast when paired source tuples do not refer to the same contig") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg_chr1__chr1', source: 'kg', contig: 'chr1'],
+                    file('${fixtureDirPath}/kg_chr1_cleaned.bcf', checkIfExists: true),
+                    file('${fixtureDirPath}/kg_chr1_cleaned.bcf.csi', checkIfExists: true)
+                ])
+                input[1] = Channel.of([
+                    [id: 'query_chr2__chr2', source: 'query', contig: 'chr2'],
+                    file('${fixtureDirPath}/query_chr2_cleaned.bcf', checkIfExists: true),
+                    file('${fixtureDirPath}/query_chr2_cleaned.bcf.csi', checkIfExists: true)
+                ])
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains('MERGE_COMMON_VARIANTS_PER_CONTIG requires matching contigs across both sources') : "expected contig mismatch error observed ${errorMessage}"
+                    assert errorMessage.contains('source A only: chr1') : "expected source A mismatch detail observed ${errorMessage}"
+                    assert errorMessage.contains('source B only: chr2') : "expected source B mismatch detail observed ${errorMessage}"
+                }
+            }
+        }
+
+    }
+
+    test("Should preserve a stable merged metadata contract for downstream wiring") {
+
+        when {
+            workflow {
+                successFixtureInputBlock()
+            }
+        }
+
+        then {
+            def observed = readObservedCommonTuple(workflow)
+            def observedMeta = observed.first.meta ?: [:]
+            def observedName = observed.first.name ?: ''
+            def expectedMeta = [
+                id         : 'kg__query__chr1',
+                contig     : 'chr1',
+                source_a   : 'kg',
+                source_b   : 'query',
+                source_a_id: 'kg_chr1__chr1',
+                source_b_id: 'query_chr1__chr1'
+            ]
+
+            printVerboseNote('merged metadata', observedMeta)
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.tuples.size() == 1 : "expected one merged common tuple observed ${observed.tuples.size()}" },
+                { assert observedMeta == expectedMeta : "expected merged metadata ${expectedMeta} observed ${observedMeta}" },
+                { assert observedName.endsWith('.vcf.gz') : "expected canonical per-contig VCF output observed ${observedName}" }
+            )
+        }
+
+    }
+
+}

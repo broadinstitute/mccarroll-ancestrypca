@@ -1,0 +1,9 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr2>
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count">
+##INFO=<ID=AN,Number=1,Type=Integer,Description="Allele number">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##INFO=<ID=MAF,Number=1,Type=Float,Description="Minor allele frequency">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	query_01	query_02	query_03	query_04	query_05	query_06
+chr2	200	chr2:200:A:G	A	G	.	PASS	AC=2;AN=12;AF=0.166667;MAF=0.166667	GT	0/1	0/1	0/0	0/0	0/0	0/0

@@ -1,6 +1,8 @@
 {
     "chat.tools.terminal.autoApprove": {
         "command": true,
-        "nf-core": true
+        "nf-core": true,
+        "bgzip": true,
+        "tabix": true
     }
 }

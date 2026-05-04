@@ -1,3 +1,13 @@
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/normalize_vcf_source/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('requested_subset_contigs.txt').parentFile.canonicalPath
+
 nextflow_workflow {
 
     name "Test Workflow NORMALIZE_VCF_SOURCE"
@@ -13,16 +23,16 @@ nextflow_workflow {
                 input[0] = Channel.of(
                     [
                         [id: 'single_chrX', source: 'cohort'],
-                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz"),
-                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chrX.vcf.gz.tbi")
+                        file('${fixtureDirPath}/single_contig_chrX.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/single_contig_chrX.vcf.gz.tbi', checkIfExists: true)
                     ],
                     [
                         [id: 'single_chr1', source: 'cohort'],
-                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
-                        file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                        file('${fixtureDirPath}/single_contig_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/single_contig_chr1.vcf.gz.tbi', checkIfExists: true)
                     ]
                 )
-                input[1] = file("${baseDir}/../gather_metadata/tests/fixtures/requested_subset_contigs.txt")
+                input[1] = file('${fixtureDirPath}/requested_subset_contigs.txt', checkIfExists: true)
                 """
             }
         }
@@ -63,10 +73,10 @@ nextflow_workflow {
                 """
                 input[0] = Channel.of([
                     [id: 'single_chr1', source: 'cohort'],
-                    file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz"),
-                    file("${baseDir}/../gather_metadata/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                    file('${fixtureDirPath}/single_contig_chr1.vcf.gz', checkIfExists: true),
+                    file('${fixtureDirPath}/single_contig_chr1.vcf.gz.tbi', checkIfExists: true)
                 ])
-                input[1] = file("${baseDir}/../gather_metadata/tests/fixtures/requested_subset_contigs.txt")
+                input[1] = file('${fixtureDirPath}/requested_subset_contigs.txt', checkIfExists: true)
                 """
             }
         }

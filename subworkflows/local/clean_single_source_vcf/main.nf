@@ -10,14 +10,27 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
     main:
     BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE(normalized_tuples, reference_fasta)
 
+    // Input: bcftools norm index outputs, emitted as either csi or tbi depending on module configuration.
+    // Emits: one mixed index channel keyed by normalized tuple metadata.
     ch_norm_index = BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE.out.csi.mix(BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE.out.tbi)
+
+    // Input: normalized variant outputs and their indexes from BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE.
+    // Emits: tuples [meta, path(normalized_variants), path(index)] ready for ID standardization.
     ch_norm_tuples = BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE.out.vcf
         .join(ch_norm_index)
 
     SET_VARIANT_IDS(ch_norm_tuples)
 
+    // Input: SET_VARIANT_IDS index outputs, emitted as either csi or tbi.
+    // Emits: one mixed index channel for annotated variant files.
     ch_annotated_index = SET_VARIANT_IDS.out.csi.mix(SET_VARIANT_IDS.out.tbi)
+
+    // Input: SET_VARIANT_IDS variant outputs, emitted as either bcf.gz or vcf.gz.
+    // Emits: one mixed annotated-variant channel keyed by metadata.
     ch_annotated_variant = SET_VARIANT_IDS.out.vcf_bcf.mix(SET_VARIANT_IDS.out.vcf_gz)
+
+    // Input: annotated variant outputs plus their indexes.
+    // Emits: tuples [meta, path(annotated_variants), path(index)] for duplicate-ID checking.
     ch_annotated_tuples = ch_annotated_variant
         .join(ch_annotated_index)
 
@@ -28,6 +41,8 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
         Channel.value([])
     )
 
+    // Input: annotated tuples joined with their queried variant-ID text files.
+    // Emits: tuples [meta, path(annotated_variants), path(index), path(duplicate_counts.txt)] after duplicate-ID validation.
     ch_duplicate_checks = ch_annotated_tuples
         .join(BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE.out.output)
         .map { meta, annotatedVcf, annotatedIndex, idListFile ->
@@ -42,11 +57,18 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
         Channel.value([])
     )
 
+    // Input: fixploidy index outputs, emitted as either csi or tbi.
+    // Emits: one mixed index channel for the cleaned single-source outputs.
     ch_fixed_index = BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE.out.csi.mix(BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE.out.tbi)
+
+    // Input: fixploidy variant outputs plus their indexes.
+    // Emits: cleaned tuples [meta, path(cleaned_variants), path(index)] for downstream cross-source merging.
     ch_cleaned_tuples = BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE.out.vcf
         .join(ch_fixed_index)
         .map { meta, vcf, index -> [meta, vcf, index] }
 
+    // Input: version channels from norm, set-id, query, and fixploidy steps.
+    // Emits: one mixed versions channel for the single-source cleanup slice.
     ch_versions = BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE.out.versions_bcftools
         .mix(SET_VARIANT_IDS.out.versions)
         .mix(BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE.out.versions_bcftools)
@@ -98,13 +120,14 @@ process SET_VARIANT_IDS {
     script:
     def outputType = task.ext.output_type ?: 'b'
     def outputExtension = outputType == 'z' ? 'vcf.gz' : 'bcf.gz'
+    def writeIndexArg = outputType == 'z' ? '--write-index=tbi' : '--write-index'
     def prefix = "${meta.id}.annotated"
     """
     bcftools annotate \
         --remove ID \
         --set-id '%CHROM:%POS:%REF:%ALT' \
         --output-type ${outputType} \
-        --write-index \
+        ${writeIndexArg} \
         --output ${prefix}.${outputExtension} \
         ${vcf}
     """

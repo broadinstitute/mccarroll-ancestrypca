@@ -40,6 +40,7 @@ class AncestryPcaTestSupport {
             }
 
             String[] columns = line.split('\t')
+            Map<String, String> infoMap = parseInfoField(columns[7])
             String[] formatKeys = columns.size() > 8 ? columns[8].split(':', -1) : []
             Map<String, String> sampleGenotypes = sampleNames.collectEntries { sampleName ->
                 int sampleIndex = sampleNames.indexOf(sampleName)
@@ -54,9 +55,29 @@ class AncestryPcaTestSupport {
                 pos            : columns[1],
                 ref            : columns[3],
                 alt            : columns[4],
+                qual           : columns[5],
+                filter         : columns[6],
+                info           : columns[7],
+                infoMap        : infoMap,
                 variantId      : columns[2],
+                sampleNames    : sampleNames,
                 sampleGenotypes: sampleGenotypes
             ]
+        }
+    }
+
+    static Map<String, String> parseInfoField(String infoField) {
+        if (!infoField || infoField == '.') {
+            return [:]
+        }
+
+        infoField.split(';').collectEntries { entry ->
+            if (!entry.contains('=')) {
+                return [(entry): '']
+            }
+
+            String[] parts = entry.split('=', 2)
+            [(parts[0]): parts[1]]
         }
     }
 

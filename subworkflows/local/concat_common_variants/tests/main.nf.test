@@ -1,0 +1,346 @@
+import AncestryPcaTestSupport
+
+def parseVcfRecords = AncestryPcaTestSupport.&parseVcfRecords
+def printVerboseNote = AncestryPcaTestSupport.&printVerboseNote
+
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/concat_common_variants/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('common_chr1.vcf.gz').parentFile.canonicalPath
+
+nextflow_workflow {
+
+    name "Test Workflow CONCAT_COMMON_VARIANTS"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "CONCAT_COMMON_VARIANTS"
+
+    test("Should concatenate per-contig common VCFs into one vcf.gz in genomic contig order") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__chr10', contig: 'chr10', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr10.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr10.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr1', contig: 'chr1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr2', contig: 'chr2', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr2.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr2.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_chr_contigs.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            def observedTuples = workflow.out.vcf.collect { tuple ->
+                def meta = tuple[0]
+                def outputPath = tuple[1]
+                [
+                    meta      : meta,
+                    name      : new File(outputPath.toString()).name,
+                    variantIds: parseVcfRecords(outputPath).collect { record -> record.variantId },
+                    contigs   : parseVcfRecords(outputPath).collect { record -> record.chrom }
+                ]
+            }
+            def observed = observedTuples ? observedTuples[0] : [:]
+
+            printVerboseNote('concat output contigs', observed.contigs)
+            printVerboseNote('concat output variant ids', observed.variantIds)
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one concatenated output observed ${observedTuples.size()}" },
+                { assert observed.name == 'kg__query__all_contigs.vcf.gz' : "expected canonical concat output name observed ${observed.name}" },
+                { assert observed.meta.id == 'kg__query__all_contigs' : "expected stable concat metadata id observed ${observed.meta}" },
+                { assert observed.contigs == ['chr1', 'chr2', 'chr10'] : "expected genomic contig order observed ${observed.contigs}" },
+                { assert observed.variantIds == ['chr1:101:A:G', 'chr2:202:C:T', 'chr10:1001:G:A'] : "expected variant order to follow genomic contig order observed ${observed.variantIds}" }
+            )
+        }
+    }
+
+    test("Should fail when multiple common tuples are provided for the same contig") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__chr1_a', contig: 'chr1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr1_b', contig: 'chr1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_chr_contigs.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains("CONCAT_COMMON_VARIANTS received multiple common tuples for contig 'chr1'.") : "expected duplicate contig error observed ${errorMessage}"
+                }
+            }
+        }
+    }
+
+    test("Should support unprefixed contig metadata with requested contigs supplied as chr-prefixed names") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__10', contig: '10', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_10.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_10.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__1', contig: '1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_1.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__2', contig: '2', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_2.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_2.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_chr_contigs.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.vcf.collect { tuple ->
+                parseVcfRecords(tuple[1]).collect { record -> record.variantId }
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one concatenated output observed ${observed.size()}" },
+                { assert observed[0] == ['1:101:A:G', '2:202:C:T', '10:1001:G:A'] : "expected chr-prefixed requested contigs to order fully unprefixed inputs observed ${observed}" }
+            )
+        }
+    }
+
+    test("Should support chr-prefixed contig metadata with requested contigs supplied without chr prefixes") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__chr10', contig: 'chr10', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr10.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr10.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr1', contig: 'chr1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr2', contig: 'chr2', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr2.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr2.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_nochr_contigs.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.vcf.collect { tuple ->
+                parseVcfRecords(tuple[1]).collect { record -> record.variantId }
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one concatenated output observed ${observed.size()}" },
+                { assert observed[0] == ['chr1:101:A:G', 'chr2:202:C:T', 'chr10:1001:G:A'] : "expected unprefixed requested contigs to order chr-prefixed metadata observed ${observed}" }
+            )
+        }
+    }
+
+    test("Should support chrX metadata when requested contigs are supplied with chr prefixes") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__chrX', contig: 'chrX', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chrX.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chrX.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr10', contig: 'chr10', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr10.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr10.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr2', contig: 'chr2', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr2.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr2.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr1', contig: 'chr1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_chr_contigs_with_x.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.vcf.collect { tuple ->
+                parseVcfRecords(tuple[1]).collect { record -> record.variantId }
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one concatenated output observed ${observed.size()}" },
+                { assert observed[0] == ['chr1:101:A:G', 'chr2:202:C:T', 'chr10:1001:G:A', 'chrX:3001:C:T'] : "expected chrX ordering 1,2,10,X with chr-prefixed requested contigs observed ${observed}" }
+            )
+        }
+    }
+
+    test("Should support chrX metadata when requested contigs are supplied without chr prefixes") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__chrX', contig: 'chrX', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chrX.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chrX.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr10', contig: 'chr10', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr10.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr10.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr2', contig: 'chr2', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr2.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr2.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr1', contig: 'chr1', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_nochr_contigs_with_x.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.vcf.collect { tuple ->
+                parseVcfRecords(tuple[1]).collect { record -> record.variantId }
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one concatenated output observed ${observed.size()}" },
+                { assert observed[0] == ['chr1:101:A:G', 'chr2:202:C:T', 'chr10:1001:G:A', 'chrX:3001:C:T'] : "expected chrX ordering 1,2,10,X with unprefixed requested contigs observed ${observed}" }
+            )
+        }
+    }
+
+    test("Should fail when an observed contig cannot be matched to the requested contigs file") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'kg__query__GL0001', contig: 'GL0001', source_a: 'kg', source_b: 'query'],
+                    file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                    file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                ])
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_chr_contigs.txt', checkIfExists: true))
+                input[2] = Channel.value(false)
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains('CONCAT_COMMON_VARIANTS could not match observed contigs to the requested contigs file: GL0001.') : "expected unmatched contig validation error observed ${errorMessage}"
+                }
+            }
+        }
+    }
+
+    test("Should allow unmatched contigs when requested contig order validation is disabled") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of(
+                    [
+                        [id: 'kg__query__GL0001', contig: 'GL0001', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr1.vcf.gz.tbi', checkIfExists: true)
+                    ],
+                    [
+                        [id: 'kg__query__chr2', contig: 'chr2', source_a: 'kg', source_b: 'query'],
+                        file('${fixtureDirPath}/common_chr2.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/common_chr2.vcf.gz.tbi', checkIfExists: true)
+                    ]
+                )
+                input[1] = Channel.value(file('${fixtureDirPath}/requested_chr_contigs.txt', checkIfExists: true))
+                input[2] = Channel.value(true)
+                """
+            }
+        }
+
+        then {
+            def observed = workflow.out.vcf.collect { tuple ->
+                parseVcfRecords(tuple[1]).collect { record -> record.variantId }
+            }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observed.size() == 1 : "expected one concatenated output observed ${observed.size()}" },
+                { assert observed[0] == ['chr2:202:C:T', 'chr1:101:A:G'] : "expected requested contigs first and unmatched contigs appended by fallback order observed ${observed}" }
+            )
+        }
+    }
+}

@@ -1,3 +1,13 @@
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/gather_metadata/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('requested_contigs.txt').parentFile.canonicalPath
+
 nextflow_workflow {
 
     name "Test Workflow GATHER_METADATA"
@@ -12,10 +22,10 @@ nextflow_workflow {
                 """
                 input[0] = Channel.of([
                     [id: 'multi_contig', source: 'cohort'],
-                    file("${baseDir}/tests/fixtures/multi_contig_input.vcf.gz"),
-                    file("${baseDir}/tests/fixtures/multi_contig_input.vcf.gz.tbi")
+                    file('${fixtureDirPath}/multi_contig_input.vcf.gz', checkIfExists: true),
+                    file('${fixtureDirPath}/multi_contig_input.vcf.gz.tbi', checkIfExists: true)
                 ])
-                input[1] = file("${baseDir}/tests/fixtures/requested_contigs.txt")
+                input[1] = file('${fixtureDirPath}/requested_contigs.txt', checkIfExists: true)
                 """
             }
         }
@@ -24,7 +34,7 @@ nextflow_workflow {
             def expectedRequestedChromosomes = ['chr1', 'chr2', 'chr3', 'chrX']
             def expectedSourceChromosomes = ['chr1', 'chr2', 'chr3', 'chrX', 'chrUn']
             def observedRequestedChromosomes = workflow.out.requested_list[0]
-            def sourceVcfFile = new File("${baseDir}/tests/fixtures/multi_contig_input.vcf")
+            def sourceVcfFile = resolveFixtureFile('multi_contig_input.vcf')
             def sourceContigs = sourceVcfFile
                 .readLines()
                 .findAll { it && !it.startsWith('#') }
@@ -84,16 +94,16 @@ nextflow_workflow {
                 input[0] = Channel.of(
                     [
                         [id: 'single_chr1', source: 'cohort'],
-                        file("${baseDir}/tests/fixtures/single_contig_chr1.vcf.gz"),
-                        file("${baseDir}/tests/fixtures/single_contig_chr1.vcf.gz.tbi")
+                        file('${fixtureDirPath}/single_contig_chr1.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/single_contig_chr1.vcf.gz.tbi', checkIfExists: true)
                     ],
                     [
                         [id: 'single_chrX', source: 'cohort'],
-                        file("${baseDir}/tests/fixtures/single_contig_chrX.vcf.gz"),
-                        file("${baseDir}/tests/fixtures/single_contig_chrX.vcf.gz.tbi")
+                        file('${fixtureDirPath}/single_contig_chrX.vcf.gz', checkIfExists: true),
+                        file('${fixtureDirPath}/single_contig_chrX.vcf.gz.tbi', checkIfExists: true)
                     ]
                 )
-                input[1] = file("${baseDir}/tests/fixtures/requested_subset_contigs.txt")
+                input[1] = file('${fixtureDirPath}/requested_subset_contigs.txt', checkIfExists: true)
                 """
             }
         }
@@ -148,16 +158,16 @@ nextflow_workflow {
                 """
                 input[0] = Channel.of([
                     [id: 'single_contig', source: 'cohort'],
-                    file("${baseDir}/../../../modules/local/inspect_vcf_index_pair/tests/fixtures/single_contig_input.vcf.gz"),
-                    file("${baseDir}/../../../modules/local/inspect_vcf_index_pair/tests/fixtures/single_contig_input.vcf.gz.tbi")
+                    file('${fixtureDirPath}/single_contig_input.vcf.gz', checkIfExists: true),
+                    file('${fixtureDirPath}/single_contig_input.vcf.gz.tbi', checkIfExists: true)
                 ])
-                input[1] = file("${baseDir}/tests/fixtures/duplicate_requested_contigs.txt")
+                input[1] = file('${fixtureDirPath}/duplicate_requested_contigs.txt', checkIfExists: true)
                 """
             }
         }
 
         then {
-            def observedRequestedChromosomes = new File("${baseDir}/tests/fixtures/duplicate_requested_contigs.txt")
+            def observedRequestedChromosomes = resolveFixtureFile('duplicate_requested_contigs.txt')
                 .readLines()
                 .collect { it.trim() }
                 .findAll { it }

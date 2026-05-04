@@ -7,13 +7,20 @@ workflow OPTIONAL_SPLIT_VCF_SOURCE {
     contig_source_pairs
 
     main:
-    ch_passthrough_sources = contig_source_pairs.filter { meta, _vcf, _tbi, contigPlanList ->
+    // Input: planned source tuples [meta, path(vcf), path(tbi), List<contigPlanMap>].
+    // Emits: subset of tuples where the source already contains exactly one contig and can pass through unchanged.
+    ch_passthrough_sources = contig_source_pairs.filter { meta, _vcf, _tbi, _contigPlanList ->
         meta.source_contig_count == 1
     }
+
+    // Input: planned source tuples [meta, path(vcf), path(tbi), List<contigPlanMap>].
+    // Emits: subset of tuples where the source contains multiple contigs and must be region-filtered and split.
     ch_split_sources = contig_source_pairs.filter { meta, _vcf, _tbi, _contigPlanList ->
         meta.source_contig_count != 1
     }
 
+    // Input: passthrough single-contig source tuples.
+    // Emits: normalized tuples [normalized_meta, path(vcf), path(tbi)] with contig-specific metadata added.
     ch_passthrough_normalized = ch_passthrough_sources.map { meta, vcf, tbi, contigPlanList ->
         if (contigPlanList.size() != 1) {
             error("Expected exactly one requested contig plan for single-contig source '${meta.id}', observed ${contigPlanList.size()}")
@@ -22,6 +29,8 @@ workflow OPTIONAL_SPLIT_VCF_SOURCE {
         [createNormalizedMeta(meta, vcf, tbi, contigPlanList[0]), vcf, tbi]
     }
 
+    // Input: multi-contig source tuples.
+    // Emits: lookup tuples [split_meta, splitPlanInfoMap] used to map split output files back to requested contig plans.
     ch_split_plan_lookup = ch_split_sources.map { meta, vcf, tbi, contigPlanList ->
         def splitMeta = createSplitSourceMeta(meta, contigPlanList)
         [
@@ -33,16 +42,23 @@ workflow OPTIONAL_SPLIT_VCF_SOURCE {
             ]
         ]
     }
+
+    // Input: multi-contig source tuples.
+    // Emits: bcftools view input tuples [split_meta, path(vcf), path(tbi)] with requested contigs encoded in metadata.
     ch_split_inputs = ch_split_sources.map { meta, vcf, tbi, contigPlanList ->
         [createSplitSourceMeta(meta, contigPlanList), vcf, tbi]
     }
 
     BCFTOOLS_VIEW(ch_split_inputs, [], [], [])
 
+    // Input: filtered split-source VCFs plus their tbi indexes from BCFTOOLS_VIEW.
+    // Emits: tuples [meta, path(filtered_vcf.gz), path(filtered_vcf.gz.tbi)] ready for bcftools split.
     ch_filtered_split_inputs = BCFTOOLS_VIEW.out.vcf.join(BCFTOOLS_VIEW.out.tbi)
 
     BCFTOOLS_SPLIT(ch_filtered_split_inputs)
 
+    // Input: split VCF outputs joined with the original contig-plan lookup.
+    // Emits: normalized split tuples [normalized_meta, path(split_vcf.gz)] with one item per requested contig.
     ch_split_normalized_input = BCFTOOLS_SPLIT.out.split_vcf
         .join(ch_split_plan_lookup)
         .flatMap { meta, splitVcfFiles, splitPlanInfo ->
@@ -65,9 +81,13 @@ workflow OPTIONAL_SPLIT_VCF_SOURCE {
 
     BCFTOOLS_INDEX(ch_split_normalized_input)
 
+    // Input: normalized split tuples plus newly generated tbi indexes.
+    // Emits: normalized tuples [normalized_meta, path(split_vcf.gz), path(split_vcf.gz.tbi)].
     ch_split_normalized = ch_split_normalized_input.join(BCFTOOLS_INDEX.out.tbi)
         .map { meta, vcf, tbi -> [meta, vcf, tbi] }
 
+    // Input: version channels from the split-only branch; passthrough branch contributes no tool executions.
+    // Emits: one mixed versions channel for the optional split workflow.
     ch_versions = ch_passthrough_normalized
         .map { _meta, _vcf, _tbi -> null }
         .filter { false }

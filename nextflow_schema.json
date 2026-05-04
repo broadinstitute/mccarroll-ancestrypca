@@ -32,6 +32,13 @@
                     "help_text": "Provide a plain text file with one requested contig per line. This file is applied to all manifest rows in the current normalization stage.",
                     "fa_icon": "fas fa-list"
                 },
+                "ignore_requested_contig_order_validation": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow concat ordering to ignore contigs not recognized in the requested contigs file.",
+                    "help_text": "By default, concat validates that every observed contig can be matched to the requested contigs list after normalizing names such as chr1 and 1. Enable this only when the requested file uses an unusual naming convention and you want unmatched contigs appended using fallback genomic sorting.",
+                    "fa_icon": "fas fa-exclamation-triangle"
+                },
                 "fasta": {
                     "type": "string",
                     "format": "file-path",
@@ -40,6 +47,22 @@
                     "description": "Reference FASTA used for single-source VCF normalization.",
                     "help_text": "Provide the reference FASTA used by bcftools norm to split multiallelic variants and normalize reference alleles.",
                     "fa_icon": "fas fa-dna"
+                },
+                "split_x_start": {
+                    "type": "integer",
+                    "default": 2781479,
+                    "minimum": 1,
+                    "description": "Start coordinate for PLINK split-X handling.",
+                    "help_text": "Provide the inclusive start coordinate used in the PLINK --split-x import step.",
+                    "fa_icon": "fas fa-ruler-horizontal"
+                },
+                "split_x_end": {
+                    "type": "integer",
+                    "default": 155701383,
+                    "minimum": 1,
+                    "description": "End coordinate for PLINK split-X handling.",
+                    "help_text": "Provide the inclusive end coordinate used in the PLINK --split-x import step.",
+                    "fa_icon": "fas fa-ruler-horizontal"
                 },
                 "outdir": {
                     "type": "string",
