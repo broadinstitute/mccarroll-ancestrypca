@@ -10,7 +10,7 @@
             "type": "object",
             "fa_icon": "fas fa-terminal",
             "description": "Define where the pipeline should find input data and save output data.",
-            "required": ["input", "requested_contigs_file", "fasta", "outdir"],
+            "required": ["input", "requested_contigs_file", "fasta", "ld_bed", "outdir"],
             "properties": {
                 "input": {
                     "type": "string",
@@ -48,6 +48,15 @@
                     "help_text": "Provide the reference FASTA used by bcftools norm to split multiallelic variants and normalize reference alleles.",
                     "fa_icon": "fas fa-dna"
                 },
+                "ld_bed": {
+                    "type": "string",
+                    "format": "file-path",
+                    "exists": true,
+                    "pattern": "^\\S+$",
+                    "description": "BED file describing long-range LD regions to exclude before LD pruning.",
+                    "help_text": "Provide the BED file used to label long-range LD markers before building the combined marker-QC exclusion list.",
+                    "fa_icon": "fas fa-layer-group"
+                },
                 "split_x_start": {
                     "type": "integer",
                     "default": 2781479,
@@ -63,6 +72,24 @@
                     "description": "End coordinate for PLINK split-X handling.",
                     "help_text": "Provide the inclusive end coordinate used in the PLINK --split-x import step.",
                     "fa_icon": "fas fa-ruler-horizontal"
+                },
+                "lmiss": {
+                    "type": "number",
+                    "default": 0.02,
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "description": "Marker missingness threshold used to build PLINK QC exclusions.",
+                    "help_text": "Provide the missingness threshold used to exclude markers from the pre-PCA PLINK QC panel.",
+                    "fa_icon": "fas fa-filter"
+                },
+                "hwe_pval": {
+                    "type": "number",
+                    "default": 0.000001,
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "description": "Heterozygote-excess HWE p-value threshold used to build PLINK QC exclusions.",
+                    "help_text": "Provide the heterozygote-excess Hardy-Weinberg p-value cutoff used to exclude markers before LD pruning.",
+                    "fa_icon": "fas fa-filter"
                 },
                 "sex_impute_female_max": {
                     "type": "number",
