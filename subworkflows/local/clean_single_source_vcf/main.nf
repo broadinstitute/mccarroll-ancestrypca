@@ -36,9 +36,9 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
 
     BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE(
         ch_annotated_tuples,
-        Channel.value([]),
-        Channel.value([]),
-        Channel.value([])
+        channel.value([]),
+        channel.value([]),
+        channel.value([])
     )
 
     // Input: annotated tuples joined with their queried variant-ID text files.
@@ -51,10 +51,10 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
 
     BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE(
         ch_duplicate_checks.map { meta, annotatedVcf, annotatedIndex, _duplicateCounts -> [meta, annotatedVcf, annotatedIndex] },
-        Channel.value([]),
-        Channel.value([]),
-        Channel.value([]),
-        Channel.value([])
+        channel.value([]),
+        channel.value([]),
+        channel.value([]),
+        channel.value([])
     )
 
     // Input: fixploidy index outputs, emitted as either csi or tbi.
@@ -82,7 +82,7 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
 
 def validateUniqueVariantIds(meta, annotatedVcf, annotatedIndex, idListFile) {
     def duplicateCounts = [:].withDefault { 0 }
-    idListFile.text.readLines().findAll { it }.each { variantId ->
+    idListFile.text.readLines().findAll { line -> line }.each { variantId ->
         duplicateCounts[variantId] = duplicateCounts[variantId] + 1
     }
 

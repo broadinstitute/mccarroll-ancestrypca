@@ -131,8 +131,8 @@ def normalizeContigKey(contig) {
 def parseRequestedContigOrder(requestedContigsFile) {
     def requestedList = requestedContigsFile.text
         .readLines()
-        .collect { it.trim() }
-        .findAll { it }
+        .collect { line -> line.trim() }
+        .findAll { line -> line }
 
     if (!requestedList) {
         error("Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines")

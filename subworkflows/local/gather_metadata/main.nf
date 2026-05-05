@@ -10,11 +10,11 @@ workflow GATHER_METADATA {
 
     // Input: parsed requested contigs list from the requested_contigs_file path.
     // Emits: value channel containing one List<String> in requested file order.
-    ch_requested_list = Channel.value(requested.requested_list)
+    ch_requested_list = channel.value(requested.requested_list)
 
     // Input: parsed requested contigs list from the requested_contigs_file path.
     // Emits: value channel containing one Set<String> for membership checks during planning.
-    ch_requested_set  = Channel.value(requested.requested_set)
+    ch_requested_set  = channel.value(requested.requested_set)
 
     INSPECT_VCF_INDEX_PAIR(source_pairs)
 
@@ -39,14 +39,14 @@ workflow GATHER_METADATA {
 def parseRequestedContigs(requestedContigsFile) {
     def requestedList = requestedContigsFile.text
         .readLines()
-        .collect { it.trim() }
-        .findAll { it }
+        .collect { line -> line.trim() }
+        .findAll { line -> line }
 
     if (!requestedList) {
         error("Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines")
     }
 
-    def duplicateCounts = requestedList.countBy { it }.findAll { _contig, count -> count > 1 }
+    def duplicateCounts = requestedList.countBy { contig -> contig }.findAll { _contig, count -> count > 1 }
     if (duplicateCounts) {
         def duplicateNames = duplicateCounts.keySet().sort().join(', ')
         error("Requested contig file '${requestedContigsFile.name}' contains duplicate contigs: ${duplicateNames}")
