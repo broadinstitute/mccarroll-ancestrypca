@@ -1,0 +1,184 @@
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/plink_marker_qc/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('panel.bed').parentFile.canonicalPath
+
+def readTextLines = { filePath ->
+    new File(filePath.toString()).readLines().findAll { it }
+}
+
+def readMarkerList = { filePath ->
+    readTextLines(filePath)
+}
+
+def readBimRows = { bimPath ->
+    readTextLines(bimPath).collect { line -> line.tokenize(' \t') }
+}
+
+nextflow_workflow {
+
+    name "Test Workflow PLINK_MARKER_QC"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "PLINK_MARKER_QC"
+
+    test("Should exclude a marker exceeding the missingness threshold and remove it from the qc-pruned PLINK output") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'marker_qc_panel'],
+                    file('${fixtureDirPath}/panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(file('${fixtureDirPath}/ld_regions.bed', checkIfExists: true))
+                input[2] = Channel.value(0.05)
+                input[3] = Channel.value(0.05)
+                """
+            }
+        }
+
+        then {
+            def observedMiss = workflow.out.miss_ex.collect { tuple -> readMarkerList(tuple[1]) }
+            def observedPruned = workflow.out.qc_pruned_tuples.collect { tuple -> readBimRows(tuple[2]).collect { row -> row[1] } }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedMiss.size() == 1 : "expected one missingness exclusion list observed ${observedMiss.size()}" },
+                { assert observedMiss[0] == ['rs_missing'] : "expected rs_missing to fail missingness observed ${observedMiss[0]}" },
+                { assert !observedPruned[0].contains('rs_missing') : "expected qc-pruned markers to exclude rs_missing observed ${observedPruned[0]}" }
+            )
+        }
+    }
+
+    test("Should exclude the all-heterozygous marker at the relaxed HWE threshold and remove it from the qc-pruned output") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'marker_qc_panel'],
+                    file('${fixtureDirPath}/panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(file('${fixtureDirPath}/ld_regions.bed', checkIfExists: true))
+                input[2] = Channel.value(0.05)
+                input[3] = Channel.value(0.05)
+                """
+            }
+        }
+
+        then {
+            def observedHwe = workflow.out.hwe_ex.collect { tuple -> readMarkerList(tuple[1]) }
+            def observedPruned = workflow.out.qc_pruned_tuples.collect { tuple -> readBimRows(tuple[2]).collect { row -> row[1] } }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedHwe.size() == 1 : "expected one HWE exclusion list observed ${observedHwe.size()}" },
+                { assert observedHwe[0] == ['rs_hwe_het'] : "expected rs_hwe_het to fail heterozygote-excess HWE observed ${observedHwe[0]}" },
+                { assert !observedPruned[0].contains('rs_hwe_het') : "expected qc-pruned markers to exclude rs_hwe_het observed ${observedPruned[0]}" }
+            )
+        }
+    }
+
+    test("Should exclude long-range LD markers and remove them from the qc-pruned output") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'marker_qc_panel'],
+                    file('${fixtureDirPath}/panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(file('${fixtureDirPath}/ld_regions.bed', checkIfExists: true))
+                input[2] = Channel.value(0.05)
+                input[3] = Channel.value(0.05)
+                """
+            }
+        }
+
+        then {
+            def observedLd = workflow.out.ld_ex.collect { tuple -> readMarkerList(tuple[1]) }
+            def observedPruned = workflow.out.qc_pruned_tuples.collect { tuple -> readBimRows(tuple[2]).collect { row -> row[1] } }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedLd.size() == 1 : "expected one LD exclusion list observed ${observedLd.size()}" },
+                { assert observedLd[0] == ['rs_hwe_het', 'rs_long_range'] : "expected LD BED to tag rs_hwe_het and rs_long_range observed ${observedLd[0]}" },
+                { assert !observedPruned[0].contains('rs_long_range') : "expected qc-pruned markers to exclude rs_long_range observed ${observedPruned[0]}" }
+            )
+        }
+    }
+
+    test("Should build a sorted unique combined exclusion list from the missingness HWE and LD filters") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'marker_qc_panel'],
+                    file('${fixtureDirPath}/panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(file('${fixtureDirPath}/ld_regions.bed', checkIfExists: true))
+                input[2] = Channel.value(0.05)
+                input[3] = Channel.value(0.05)
+                """
+            }
+        }
+
+        then {
+            def observedEx = workflow.out.ex.collect { tuple -> readMarkerList(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedEx.size() == 1 : "expected one combined exclusion list observed ${observedEx.size()}" },
+                { assert observedEx[0] == ['rs_hwe_het', 'rs_long_range', 'rs_missing'] : "expected sorted unique combined exclusion list observed ${observedEx[0]}" }
+            )
+        }
+    }
+
+    test("Should produce a qc-pruned PLINK trio containing only the retained prune.in markers") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'marker_qc_panel'],
+                    file('${fixtureDirPath}/panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(file('${fixtureDirPath}/ld_regions.bed', checkIfExists: true))
+                input[2] = Channel.value(0.05)
+                input[3] = Channel.value(0.05)
+                """
+            }
+        }
+
+        then {
+            def observedPruneIn = workflow.out.prune_in.collect { tuple -> readMarkerList(tuple[1]) }
+            def observedPruneOut = workflow.out.prune_out.collect { tuple -> readMarkerList(tuple[1]) }
+            def observedPruned = workflow.out.qc_pruned_tuples.collect { tuple -> readBimRows(tuple[2]).collect { row -> row[1] } }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedPruneIn.size() == 1 : "expected one prune.in list observed ${observedPruneIn.size()}" },
+                { assert observedPruneIn[0] == ['rs_independent_1', 'rs_ld_a', 'rs_independent_2'] : "expected both independent markers and one LD representative to remain after pruning observed ${observedPruneIn[0]}" },
+                { assert observedPruneOut[0] == ['rs_ld_b'] : "expected only rs_ld_b to be pruned out observed ${observedPruneOut[0]}" },
+                { assert observedPruned[0] == ['rs_independent_1', 'rs_ld_a', 'rs_independent_2'] : "expected qc-pruned PLINK output to contain the retained markers observed ${observedPruned[0]}" }
+            )
+        }
+    }
+}

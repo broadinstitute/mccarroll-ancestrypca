@@ -12,6 +12,8 @@ include { CLEAN_SINGLE_SOURCE_VCF as CLEAN_SINGLE_SOURCE_VCF_B } from '../subwor
 include { MERGE_COMMON_VARIANTS_PER_CONTIG } from '../subworkflows/local/merge_common_variants_per_contig/main'
 include { CONCAT_COMMON_VARIANTS } from '../subworkflows/local/concat_common_variants/main'
 include { CONVERT_COMMON_VCF_TO_PLINK } from '../subworkflows/local/convert_common_vcf_to_plink/main'
+include { PLINK_MARKER_QC } from '../subworkflows/local/plink_marker_qc/main'
+include { PLINK_SEX_IMPUTATION } from '../subworkflows/local/plink_sex_imputation/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -53,10 +55,25 @@ workflow ANCESTRYPCA {
     // Emits: value channel containing one boolean controlling concat contig-order validation strictness.
     ch_ignore_requested_contig_order_validation = channel.value(params.ignore_requested_contig_order_validation)
 
+    // Input: params.ld_bed path.
+    // Emits: value channel containing one path(long_range_ld_regions.bed) for marker QC.
+    ch_ld_bed = channel.value(resolveRequiredWorkflowFile(params.ld_bed, 'ld_bed'))
+
+    // Input: optional pipeline params lmiss and hwe_pval.
+    // Emits: value channels containing resolved numeric PLINK marker-QC thresholds.
+    ch_lmiss = channel.value(resolvePositiveNumericParam(params.lmiss, 0.02d, 'lmiss'))
+    ch_hwe_pval = channel.value(resolvePositiveNumericParam(params.hwe_pval, 1e-6d, 'hwe_pval'))
+
     // Input: optional pipeline params split_x_start and split_x_end.
     // Emits: value channels containing resolved PLINK split-X coordinates after applying workflow-local defaults.
     ch_split_x_start = channel.value(resolveSplitXCoordinate(params.split_x_start, 2781479, 'split_x_start'))
     ch_split_x_end = channel.value(resolveSplitXCoordinate(params.split_x_end, 155701383, 'split_x_end'))
+
+    // Input: workflow-level sex-imputation thresholds and association cutoff.
+    // Emits: value channels containing scalar parameters for downstream sex filtering.
+    ch_sex_impute_female_max = channel.value(params.sex_impute_female_max)
+    ch_sex_impute_male_min = channel.value(params.sex_impute_male_min)
+    ch_sex_assoc_p = channel.value(params.sex_assoc_p)
 
     // Input: params.fasta path.
     // Emits: value channel containing one tuple [meta, fasta] shaped as [[id: 'reference'], path(fasta)].
@@ -133,6 +150,24 @@ workflow ANCESTRYPCA {
         ch_split_x_end
     )
 
+    // Input: one PLINK trio [meta, path(bed), path(bim), path(fam)], one long-range LD BED path, and workflow-level QC thresholds.
+    // Emits: one qc-pruned PLINK trio plus per-filter exclusion artifacts for downstream sex-imputation and PCA leaves.
+    PLINK_MARKER_QC(
+        CONVERT_COMMON_VCF_TO_PLINK.out.plink_tuples,
+        ch_ld_bed,
+        ch_lmiss,
+        ch_hwe_pval
+    )
+
+    // Input: marker-QC-pruned PLINK tuples plus workflow-level sex thresholds and association cutoff.
+    // Emits: sex-imputed PLINK tuples, confident/ambiguous donor artifacts, association output, and sex-marker exclusions.
+    PLINK_SEX_IMPUTATION(
+        PLINK_MARKER_QC.out.qc_pruned_tuples,
+        ch_sex_impute_female_max,
+        ch_sex_impute_male_min,
+        ch_sex_assoc_p
+    )
+
     // Input: version channels emitted by normalization and cleanup subworkflows.
     // Emits: one mixed versions channel containing version tuples/files from all executed leaves.
     ch_versions = ch_versions
@@ -143,6 +178,8 @@ workflow ANCESTRYPCA {
         .mix(MERGE_COMMON_VARIANTS_PER_CONTIG.out.versions)
         .mix(CONCAT_COMMON_VARIANTS.out.versions)
         .mix(CONVERT_COMMON_VCF_TO_PLINK.out.versions)
+        .mix(PLINK_MARKER_QC.out.versions)
+        .mix(PLINK_SEX_IMPUTATION.out.versions)
 
     //
     // Collate and save software versions
@@ -185,6 +222,13 @@ workflow ANCESTRYPCA {
     common_tuples           = MERGE_COMMON_VARIANTS_PER_CONTIG.out.common_tuples // channel: [ val(meta), path(common_vcf.gz) ]
     concatenated_common_vcf = CONCAT_COMMON_VARIANTS.out.vcf        // channel: [ val(meta), path(common_all_contigs.vcf.gz) ]
     plink_tuples            = CONVERT_COMMON_VCF_TO_PLINK.out.plink_tuples // channel: [ val(meta), path(bed), path(bim), path(fam) ]
+    qc_pruned_tuples        = PLINK_MARKER_QC.out.qc_pruned_tuples  // channel: [ val(meta), path(bed), path(bim), path(fam) ]
+    plink_qc_exclusions     = PLINK_MARKER_QC.out.ex                // channel: [ val(meta), path(ex) ]
+    sex_imputed_tuples      = PLINK_SEX_IMPUTATION.out.sex_imputed_tuples // channel: [ val(meta), path(bed), path(bim), path(fam) ]
+    sex_confident_keep      = PLINK_SEX_IMPUTATION.out.sex_confident_keep // channel: [ val(meta), path(keep) ]
+    sex_ambiguous_samples   = PLINK_SEX_IMPUTATION.out.sex_ambiguous_samples // channel: [ val(meta), path(samples) ]
+    sex_assoc_fisher        = PLINK_SEX_IMPUTATION.out.assoc_fisher // channel: [ val(meta), path(assoc.fisher) ]
+    sex_ex                  = PLINK_SEX_IMPUTATION.out.sex_ex       // channel: [ val(meta), path(sex.ex) ]
     versions                = ch_collated_versions                  // channel: [ path(ancestrypca_software_versions.yml) ]
 
 }
@@ -228,6 +272,29 @@ def resolveSplitXCoordinate(rawValue, defaultValue, paramName) {
     def parsedValue = value as Integer
     if (parsedValue < 1) {
         error("ANCESTRYPCA expects --${paramName} to be a positive integer coordinate. Observed ${parsedValue}")
+    }
+
+    parsedValue
+}
+
+def resolveRequiredWorkflowFile(rawValue, paramName) {
+    if (!rawValue) {
+        error("ANCESTRYPCA requires --${paramName} to be provided.")
+    }
+
+    file(rawValue)
+}
+
+def resolvePositiveNumericParam(rawValue, defaultValue, paramName) {
+    def value = rawValue == null ? defaultValue : rawValue
+
+    if (!(value instanceof Number) && !(value instanceof String)) {
+        error("ANCESTRYPCA expects --${paramName} to be numeric. Observed ${value}")
+    }
+
+    def parsedValue = value as Double
+    if (parsedValue <= 0d) {
+        error("ANCESTRYPCA expects --${paramName} to be positive. Observed ${parsedValue}")
     }
 
     parsedValue
