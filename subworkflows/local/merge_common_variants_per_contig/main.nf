@@ -16,11 +16,11 @@ workflow MERGE_COMMON_VARIANTS_PER_CONTIG {
 
     // Input: none.
     // Emits: value channel containing one empty path placeholder list for optional module inputs.
-    ch_empty_path = Channel.value([])
+    ch_empty_path = channel.value([])
 
     // Input: none.
     // Emits: value channel containing one placeholder merge reference tuple [metaMap, referenceFiles, referenceIndexes].
-    ch_merge_reference = Channel.value([[:], [], []])
+    ch_merge_reference = channel.value([[:], [], []])
 
     // Input: source A and source B cleaned tuples shaped as [meta, path(variants), path(index)].
     // Emits: per-contig tuples [merged_meta, sourceATuple, sourceBTuple] after matching and validating both source collections.

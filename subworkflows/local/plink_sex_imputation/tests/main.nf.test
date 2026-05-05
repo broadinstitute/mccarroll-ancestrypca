@@ -1,0 +1,230 @@
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/plink_sex_imputation/tests/fixtures')
+    def fixtureDir = localFixtureDir.exists() ? localFixtureDir : repoFixtureDir
+
+    new File(fixtureDir, fixtureName)
+}
+
+def fixtureDirPath = resolveFixtureFile('sex_qc_pruned.bed').parentFile.canonicalPath
+
+def readTextLines = { filePath ->
+    new File(filePath.toString()).readLines().findAll { it }
+}
+
+def readFamRows = { famPath ->
+    readTextLines(famPath).collect { line -> line.tokenize(' \t') }
+}
+
+def readSexcheckRows = { sexcheckPath ->
+    def rows = readTextLines(sexcheckPath)
+    rows.tail().collect { row ->
+        def columns = row.trim().tokenize(' \t')
+        [
+            fid   : columns[0],
+            iid   : columns[1],
+            pedsex: columns[2],
+            snpsex: columns[3],
+            status: columns[4],
+            fstat : columns[5]
+        ]
+    }
+}
+
+def readAssocFisherRows = { assocPath ->
+    def rows = readTextLines(assocPath)
+    rows.tail().collect { row ->
+        def columns = row.trim().tokenize(' \t')
+        [
+            chrom: columns[0],
+            snp  : columns[1],
+            bp   : columns[2],
+            a1   : columns[3],
+            fA   : columns[4],
+            fU   : columns[5],
+            a2   : columns[6],
+            p    : columns[7],
+            or   : columns[8]
+        ]
+    }
+}
+
+nextflow_workflow {
+
+    name "Test Workflow PLINK_SEX_IMPUTATION"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "PLINK_SEX_IMPUTATION"
+
+    test("Should produce sex-imputed outputs from one QC-pruned PLINK trio") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'sex_qc_pruned'],
+                    file('${fixtureDirPath}/sex_qc_pruned.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(0.2)
+                input[2] = Channel.value(0.8)
+                input[3] = Channel.value(1e-3)
+                """
+            }
+        }
+
+        then {
+            def observedTuples = workflow.out.sex_imputed_tuples.collect { tuple ->
+                [
+                    meta: tuple[0],
+                    bed : new File(tuple[1].toString()).name,
+                    bim : new File(tuple[2].toString()).name,
+                    fam : new File(tuple[3].toString()).name,
+                    famRows: readFamRows(tuple[3])
+                ]
+            }
+            def observedSexcheck = workflow.out.sexcheck.collect { tuple -> readSexcheckRows(tuple[1]) }
+            def observedKeep = workflow.out.sex_confident_keep.collect { tuple -> readTextLines(tuple[1]) }
+            def observedAmbiguous = workflow.out.sex_ambiguous_samples.collect { tuple -> readTextLines(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one sex-imputed PLINK tuple observed ${observedTuples.size()}" },
+                { assert observedTuples[0].meta.id == 'sex_qc_pruned' : "expected stable metadata id observed ${observedTuples[0].meta}" },
+                { assert observedTuples[0].bed == 'sex_qc_pruned.sex_imputed.bed' : "expected canonical sex-imputed bed name observed ${observedTuples[0].bed}" },
+                { assert observedTuples[0].bim == 'sex_qc_pruned.sex_imputed.bim' : "expected canonical sex-imputed bim name observed ${observedTuples[0].bim}" },
+                { assert observedTuples[0].fam == 'sex_qc_pruned.sex_imputed.fam' : "expected canonical sex-imputed fam name observed ${observedTuples[0].fam}" },
+                { assert observedSexcheck.size() == 1 : "expected one sexcheck report observed ${observedSexcheck.size()}" },
+                { assert observedKeep.size() == 1 : "expected one confident keep list observed ${observedKeep.size()}" },
+                { assert observedAmbiguous.size() == 1 : "expected one ambiguous sample list observed ${observedAmbiguous.size()}" }
+            )
+        }
+    }
+
+    test("Should use only confident donors for sex association") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'sex_qc_pruned'],
+                    file('${fixtureDirPath}/sex_qc_pruned.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(0.2)
+                input[2] = Channel.value(0.8)
+                input[3] = Channel.value(1e-3)
+                """
+            }
+        }
+
+        then {
+            def observedKeep = workflow.out.sex_confident_keep.collect { tuple -> readTextLines(tuple[1]) }
+            def observedAmbiguous = workflow.out.sex_ambiguous_samples.collect { tuple -> readTextLines(tuple[1]) }
+            def observedExclusions = workflow.out.sex_ex.collect { tuple -> readTextLines(tuple[1]) }
+            def observedAssoc = workflow.out.assoc_fisher.collect { tuple -> readAssocFisherRows(tuple[1]) }
+            def observedAssocByMarker = observedAssoc[0].collectEntries { row -> [(row.snp): row] }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedKeep[0].sort() == ['F1 F1', 'F2 F2', 'F3 F3', 'F4 F4', 'M1 M1', 'M2 M2', 'M3 M3', 'M4 M4'].sort() : "expected only confidently inferred donors in the keep list observed ${observedKeep[0]}" },
+                { assert observedAmbiguous[0].size() == 1 : "expected one ambiguous donor observed ${observedAmbiguous[0]}" },
+                { assert observedAmbiguous[0][0].startsWith('U1 U1 ') : "expected U1 to be the ambiguous donor observed ${observedAmbiguous[0]}" },
+                { assert ['x1', 'x2', 'x3', 'x4'].every { marker -> observedAssocByMarker[marker].fU == '0.25' } : "expected chrX markers to retain low non-zero unaffected frequencies observed ${observedAssocByMarker}" },
+                { assert ['x1', 'x2', 'x3', 'x4'].every { marker -> observedAssocByMarker[marker].or != 'NA' } : "expected chrX markers to retain non-NA odds ratios observed ${observedAssocByMarker}" },
+                { assert observedExclusions[0] == ['auto_sex_assoc'] : "expected confident-donor association to retain only the designed sex-associated marker observed ${observedExclusions[0]}" }
+            )
+        }
+    }
+
+    test("Should create sex-associated marker exclusions using sex_assoc_p and ignore NA p-values") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'sex_qc_pruned'],
+                    file('${fixtureDirPath}/sex_qc_pruned.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(0.2)
+                input[2] = Channel.value(0.8)
+                input[3] = Channel.value(1e-3)
+                """
+            }
+        }
+
+        then {
+            def observedExclusions = workflow.out.sex_ex.collect { tuple -> readTextLines(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedExclusions.size() == 1 : "expected one sex exclusion list observed ${observedExclusions.size()}" },
+                { assert observedExclusions[0] == ['auto_sex_assoc'] : "expected thresholded exclusions to keep only the low-p marker and ignore NA rows observed ${observedExclusions[0]}" },
+                { assert !observedExclusions[0].contains('xy_not_sig') : "expected non-significant markers to stay out of sex.ex observed ${observedExclusions[0]}" },
+                { assert !observedExclusions[0].contains('auto_na') : "expected NA-p markers to stay out of sex.ex observed ${observedExclusions[0]}" }
+            )
+        }
+    }
+
+    test("Should honor configurable sex-imputation thresholds") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'sex_qc_pruned'],
+                    file('${fixtureDirPath}/sex_qc_pruned.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(0.5)
+                input[2] = Channel.value(0.8)
+                input[3] = Channel.value(1e-3)
+                """
+            }
+        }
+
+        then {
+            def observedKeep = workflow.out.sex_confident_keep.collect { tuple -> readTextLines(tuple[1]) }
+            def observedAmbiguous = workflow.out.sex_ambiguous_samples.collect { tuple -> readTextLines(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedKeep[0].contains('U1 U1') : "expected wider thresholds to promote U1 into the confident donor set observed ${observedKeep[0]}" },
+                { assert observedAmbiguous[0].isEmpty() : "expected no ambiguous donors under wider thresholds observed ${observedAmbiguous[0]}" }
+            )
+        }
+    }
+
+    test("Should fail when no confident sex assignments remain") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'sex_qc_pruned_all_ambiguous'],
+                    file('${fixtureDirPath}/sex_qc_pruned_no_confident.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned_no_confident.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/sex_qc_pruned_no_confident.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.value(0.2)
+                input[2] = Channel.value(0.8)
+                input[3] = Channel.value(1e-6)
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains('did not find any confidently inferred-sex donors') : "expected an explicit empty-confident-donor failure observed ${errorMessage}"
+                }
+            }
+        }
+    }
+}

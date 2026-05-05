@@ -64,6 +64,33 @@
                     "help_text": "Provide the inclusive end coordinate used in the PLINK --split-x import step.",
                     "fa_icon": "fas fa-ruler-horizontal"
                 },
+                "sex_impute_female_max": {
+                    "type": "number",
+                    "default": 0.2,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Maximum F-statistic used to assign a confident female in PLINK --impute-sex.",
+                    "help_text": "Provide the lower F-statistic threshold passed to PLINK --impute-sex. Samples at or below this threshold are treated as confidently female.",
+                    "fa_icon": "fas fa-venus"
+                },
+                "sex_impute_male_min": {
+                    "type": "number",
+                    "default": 0.8,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "Minimum F-statistic used to assign a confident male in PLINK --impute-sex.",
+                    "help_text": "Provide the upper F-statistic threshold passed to PLINK --impute-sex. Samples at or above this threshold are treated as confidently male.",
+                    "fa_icon": "fas fa-mars"
+                },
+                "sex_assoc_p": {
+                    "type": "number",
+                    "default": 0.000001,
+                    "exclusiveMinimum": 0,
+                    "maximum": 1,
+                    "description": "P-value threshold for excluding sex-associated markers before PCA.",
+                    "help_text": "Provide the association p-value cutoff used to build the sex-associated marker exclusion list.",
+                    "fa_icon": "fas fa-filter"
+                },
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",

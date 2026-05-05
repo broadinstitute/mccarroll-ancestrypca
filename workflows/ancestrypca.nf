@@ -47,20 +47,20 @@ workflow ANCESTRYPCA {
 
     // Input: workflow path argument to the requested contigs file.
     // Emits: value channel containing one path(requested_contigs_file).
-    ch_requested_contigs_file = Channel.value(file(requested_contigs_file))
+    ch_requested_contigs_file = channel.value(file(requested_contigs_file))
 
     // Input: params.ignore_requested_contig_order_validation boolean.
     // Emits: value channel containing one boolean controlling concat contig-order validation strictness.
-    ch_ignore_requested_contig_order_validation = Channel.value(params.ignore_requested_contig_order_validation)
+    ch_ignore_requested_contig_order_validation = channel.value(params.ignore_requested_contig_order_validation)
 
     // Input: optional pipeline params split_x_start and split_x_end.
     // Emits: value channels containing resolved PLINK split-X coordinates after applying workflow-local defaults.
-    ch_split_x_start = Channel.value(resolveSplitXCoordinate(params.split_x_start, 2781479, 'split_x_start'))
-    ch_split_x_end = Channel.value(resolveSplitXCoordinate(params.split_x_end, 155701383, 'split_x_end'))
+    ch_split_x_start = channel.value(resolveSplitXCoordinate(params.split_x_start, 2781479, 'split_x_start'))
+    ch_split_x_end = channel.value(resolveSplitXCoordinate(params.split_x_end, 155701383, 'split_x_end'))
 
     // Input: params.fasta path.
     // Emits: value channel containing one tuple [meta, fasta] shaped as [[id: 'reference'], path(fasta)].
-    ch_reference_fasta = Channel.value([[id: 'reference'], file(params.fasta)])
+    ch_reference_fasta = channel.value([[id: 'reference'], file(params.fasta)])
 
     // Input: manifest summary map with all rows and sorted source order.
     // Emits: one tuple per source A manifest row shaped as [meta, path(vcf), path(tbi)] where meta.id == meta.source.
@@ -149,7 +149,7 @@ workflow ANCESTRYPCA {
     //
     // Input: topic-based versions stream containing either path(version_file) or [process, tool, version] tuples.
     // Emits: branched channels topic_versions.versions_file => path(version_file), topic_versions.versions_tuple => [process, tool, version].
-    def topic_versions = Channel.topic("versions")
+    def topic_versions = channel.topic("versions")
         .distinct()
         .branch { entry ->
             versions_file: entry instanceof Path
