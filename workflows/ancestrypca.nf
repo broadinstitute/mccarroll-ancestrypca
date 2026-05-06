@@ -51,7 +51,7 @@ workflow ANCESTRYPCA {
 
     // Input: workflow path argument to the requested contigs file.
     // Emits: one resolved path(requested_contigs_file) for subworkflows that parse the file directly.
-    resolved_requested_contigs_file = file(requested_contigs_file)
+    resolved_requested_contigs_file = resolveRequiredWorkflowFile(requested_contigs_file, 'requested_contigs_file')
 
     // Input: resolved requested contigs path.
     // Emits: value channel containing one path(requested_contigs_file) for workflows that expect a channel input.
@@ -259,7 +259,10 @@ workflow ANCESTRYPCA {
 
 def validateSourceManifestRow(row) {
     if (!(row instanceof Map)) {
-        error("ANCESTRYPCA expects manifest rows with keys source, vcf, and tbi. The vcf/tbi columns may contain VCF or BCF paths plus TBI or CSI indexes.")
+        error("""ANCESTRYPCA expects each manifest row to be a map with keys source, vcf, and tbi.
+Observed row type: ${row?.getClass()?.simpleName ?: 'null'}
+Observed row value: ${row}
+Hint: ensure --input points to a valid CSV manifest with columns source,vcf,tbi.""".stripIndent())
     }
 
     def missingKeys = ['source', 'vcf', 'tbi'].findAll { key ->
@@ -267,7 +270,13 @@ def validateSourceManifestRow(row) {
     }
 
     if (missingKeys) {
-        error("Manifest row for source '${row.source ?: 'unknown'}' is missing required keys: ${missingKeys.join(', ')}")
+        def presentKeys = row.keySet().toList().sort().join(', ')
+        error("""ANCESTRYPCA manifest row validation failed.
+Source: ${row.source ?: 'unknown'}
+Missing required values: ${missingKeys.join(', ')}
+Present keys: ${presentKeys ?: '<none>'}
+Observed row: ${row}
+Hint: each manifest row must include non-empty values for source, vcf, and tbi.""".stripIndent())
     }
 
     row
@@ -275,12 +284,20 @@ def validateSourceManifestRow(row) {
 
 def validateTwoSourceManifest(rows) {
     if (!rows) {
-        error('ANCESTRYPCA received an empty source manifest after parsing.')
+        error("""ANCESTRYPCA received an empty source manifest after parsing.
+Hint: verify that --input points to a readable CSV file with at least one data row and columns source,vcf,tbi.""".stripIndent())
     }
 
-    def sourceOrder = rows.collect { row -> row.source }.unique().sort()
+    def sourceCounts = rows.countBy { row -> row.source ?: '<missing>' }
+    def sourceOrder = sourceCounts.keySet().findAll { source -> source != '<missing>' }.toList().sort()
     if (sourceOrder.size() != 2) {
-        error("ANCESTRYPCA expects exactly two sources, observed ${sourceOrder.size()} (${sourceOrder.join(', ')})")
+        def sourceSummary = sourceCounts.keySet().toList().sort().collect { source ->
+            "${source}: ${sourceCounts[source]} row(s)"
+        }.join(', ')
+        error("""ANCESTRYPCA expects exactly two sources in the input manifest.
+Observed sources: ${sourceSummary}
+Observed unique source count: ${sourceOrder.size()}
+Hint: this workflow compares two cohorts only. Ensure --input contains exactly two source values, with one or more rows for each source.""".stripIndent())
     }
 
     [rows: rows, source_order: sourceOrder]
@@ -306,7 +323,15 @@ def resolveRequiredWorkflowFile(rawValue, paramName) {
         error("ANCESTRYPCA requires --${paramName} to be provided.")
     }
 
-    file(rawValue)
+    def resolvedFile = file(rawValue)
+    if (!resolvedFile.exists()) {
+        error("""ANCESTRYPCA could not find the file provided for --${paramName}.
+Provided value: ${rawValue}
+Resolved path: ${resolvedFile}
+Hint: verify the path exists and is readable from the machine running Nextflow.""".stripIndent())
+    }
+
+    resolvedFile
 }
 
 def resolvePositiveIntegerParam(rawValue, defaultValue, paramName) {

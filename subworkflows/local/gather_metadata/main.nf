@@ -54,13 +54,20 @@ def parseRequestedContigs(requestedContigsFile) {
         .findAll { line -> line }
 
     if (!requestedList) {
-        error("Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines")
+        error("""Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines.
+Resolved path: ${requestedContigsFile}
+Hint: provide one contig per line, for example chr1, chr2, chrX.""".stripIndent())
     }
 
     def duplicateCounts = requestedList.countBy { contig -> contig }.findAll { _contig, count -> count > 1 }
     if (duplicateCounts) {
-        def duplicateNames = duplicateCounts.keySet().sort().join(', ')
-        error("Requested contig file '${requestedContigsFile.name}' contains duplicate contigs: ${duplicateNames}")
+        def duplicateNames = duplicateCounts.keySet().toList().sort().collect { contig ->
+            "${contig} (${duplicateCounts[contig]}x)"
+        }.join(', ')
+        error("""Requested contig file '${requestedContigsFile.name}' contains duplicate contigs.
+Resolved path: ${requestedContigsFile}
+Duplicate entries: ${duplicateNames}
+Hint: remove duplicate contig names so each requested contig appears exactly once.""".stripIndent())
     }
 
     [
@@ -107,7 +114,10 @@ def buildInspectionJoinKeyFromFile(meta, inspectionFile) {
         .find { row -> row?.trim() }
 
     if (!firstDataRow) {
-        error("Inspection file '${inspectionFile.name}' does not contain any data rows.")
+        error("""Inspection file '${inspectionFile.name}' does not contain any data rows.
+Source: ${meta.id}
+Resolved path: ${inspectionFile}
+Hint: this usually means the upstream source VCF/index pair could not be inspected successfully.""".stripIndent())
     }
 
     def columns = firstDataRow.split('\t', -1)

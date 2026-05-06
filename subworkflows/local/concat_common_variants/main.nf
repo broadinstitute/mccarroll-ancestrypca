@@ -36,7 +36,8 @@ workflow CONCAT_COMMON_VARIANTS {
 
 def buildConcatRequest(commonIndexedTuples, requestedOrder, ignoreRequestedContigOrderValidation) {
     if (!commonIndexedTuples) {
-        error('CONCAT_COMMON_VARIANTS requires at least one common indexed tuple.')
+        error("""CONCAT_COMMON_VARIANTS requires at least one common indexed tuple.
+Hint: verify that upstream source comparison produced at least one shared contig and that the requested contig file matches the available data.""".stripIndent())
     }
 
     def tuplesByContigKey = [:]
@@ -51,7 +52,11 @@ def buildConcatRequest(commonIndexedTuples, requestedOrder, ignoreRequestedConti
         }
 
         if (!meta.contig) {
-            error("CONCAT_COMMON_VARIANTS expects metadata with contig. Observed ${meta}")
+            def metaSummary = meta.keySet().toList().sort().join(', ')
+            error("""CONCAT_COMMON_VARIANTS expects metadata with a non-empty contig field.
+Observed metadata keys: ${metaSummary ?: '<none>'}
+Observed metadata: ${meta}
+Hint: this usually indicates an upstream tuple-shape or metadata propagation problem before concat.""".stripIndent())
         }
 
         def contigKey = normalizeContigKey(meta.contig)
@@ -69,7 +74,13 @@ def buildConcatRequest(commonIndexedTuples, requestedOrder, ignoreRequestedConti
 
     if (missingRequestedKeys && !ignoreRequestedContigOrderValidation) {
         def missingObservedLabels = missingRequestedKeys.collect { key -> tuplesByContigKey[key].original_contig }.sort()
-        error("CONCAT_COMMON_VARIANTS could not match observed contigs to the requested contigs file: ${missingObservedLabels.join(', ')}. Set --ignore_requested_contig_order_validation to append unmatched contigs using fallback genomic sorting.")
+        def requestedLabels = requestedOrder.requested_list.join(', ')
+        def observedLabels = tuplesByContigKey.values().collect { value -> value.original_contig }.sort().join(', ')
+        error("""CONCAT_COMMON_VARIANTS could not match all observed contigs to the requested contigs file.
+Requested contigs: ${requestedLabels}
+Observed contigs: ${observedLabels}
+Unmatched observed contigs: ${missingObservedLabels.join(', ')}
+Hint: update --requested_contigs_file so contig names match the input data, or set --ignore_requested_contig_order_validation to append unmatched contigs using fallback genomic sorting.""".stripIndent())
     }
 
     def orderedKeys = requestedKeys.findAll { key -> tuplesByContigKey.containsKey(key) }
@@ -135,7 +146,9 @@ def parseRequestedContigOrder(requestedContigsFile) {
         .findAll { line -> line }
 
     if (!requestedList) {
-        error("Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines")
+        error("""Requested contig file '${requestedContigsFile.name}' is empty after trimming blank lines.
+Resolved path: ${requestedContigsFile}
+Hint: provide one contig per line, for example chr1, chr2, chrX.""".stripIndent())
     }
 
     def requestedKeyPairs = requestedList.collect { contig -> [contig, normalizeContigKey(contig)] }
@@ -147,7 +160,10 @@ def parseRequestedContigOrder(requestedContigsFile) {
         def duplicateLabels = duplicateNormalizedContigs.keySet().collect { duplicateKey ->
             requestedKeyPairs.findAll { pair -> pair[1] == duplicateKey }.collect { pair -> pair[0] }.join('/')
         }.sort()
-        error("Requested contig file '${requestedContigsFile.name}' contains duplicate normalized contigs: ${duplicateLabels.join(', ')}")
+        error("""Requested contig file '${requestedContigsFile.name}' contains duplicate normalized contigs.
+Resolved path: ${requestedContigsFile}
+Duplicate normalized entries: ${duplicateLabels.join(', ')}
+Hint: remove duplicate contigs or synonymous contig labels such as chr1/1 so each normalized contig appears only once.""".stripIndent())
     }
 
     [
