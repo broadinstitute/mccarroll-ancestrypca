@@ -68,10 +68,9 @@ process INSPECT_VCF_INDEX_PAIR {
             "\$message" >> "${prefix}.inspection.tsv"
     fi
 
-    cat <<-END_VERSIONS > versions.yml
-    "${task.process}":
-        bcftools: \$(bcftools --version | sed '1!d; s/^.*bcftools //')
-    END_VERSIONS
+    printf '"%s":\n    bcftools: %s\n' \
+        "${task.process}" \
+        "\$(bcftools --version | sed '1!d; s/^.*bcftools //')" > versions.yml
     """
 
     stub:
@@ -79,14 +78,31 @@ process INSPECT_VCF_INDEX_PAIR {
     def sourceId = meta.id ?: ''
     def sourceName = meta.containsKey('source') ? meta.source : ''
     """
-    cat <<-EOF > "${prefix}.inspection.tsv"
-    source_id\tsource\tvcf\tindex\tstatus\tmessage\tcontig\tstart\tend\trecord_count
-    ${sourceId}\t${sourceName}\t${vcf.name}\t${tbi.name}\tOK\t\tchr1\t1\t248956422\t1
-    EOF
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        'source_id' \
+        'source' \
+        'vcf' \
+        'index' \
+        'status' \
+        'message' \
+        'contig' \
+        'start' \
+        'end' \
+        'record_count' > "${prefix}.inspection.tsv"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "${sourceId}" \
+        "${sourceName}" \
+        "${vcf.name}" \
+        "${tbi.name}" \
+        'OK' \
+        '' \
+        'chr1' \
+        '1' \
+        '248956422' \
+        '1' >> "${prefix}.inspection.tsv"
 
-    cat <<-END_VERSIONS > versions.yml
-    "${task.process}":
-        bcftools: 1.23.1
-    END_VERSIONS
+    printf '"%s":\n    bcftools: %s\n' \
+        "${task.process}" \
+        '1.23.1' > versions.yml
     """
 }

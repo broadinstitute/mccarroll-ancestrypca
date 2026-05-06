@@ -1,0 +1,260 @@
+def resolveFixtureFile = { fixtureName ->
+    def localFixtureDir = new File('tests/fixtures')
+    def repoFixtureDir = new File('subworkflows/local/plink_pca/tests/fixtures')
+
+    if (new File(localFixtureDir, fixtureName).exists()) {
+        return new File(localFixtureDir, fixtureName)
+    }
+
+    if (new File(repoFixtureDir, fixtureName).exists()) {
+        return new File(repoFixtureDir, fixtureName)
+    }
+
+    throw new RuntimeException("Could not resolve fixture ${fixtureName}")
+}
+
+def fixtureDirPath = resolveFixtureFile('pca_panel.bed').parentFile.canonicalPath
+
+def readTextLines = { filePath ->
+    new File(filePath.toString()).readLines().findAll { it }
+}
+
+def readEigenvecRows = { filePath ->
+    readTextLines(filePath).collect { line -> line.split('\t') as List<String> }
+}
+
+def readEigenvalRows = { filePath ->
+    readTextLines(filePath)
+}
+
+def parseEigenvecBySample = { rows ->
+    rows.tail().collectEntries { row ->
+        [(row[1]): [pc1: row[2] as BigDecimal, pc2: row[3] as BigDecimal]]
+    }
+}
+
+def average = { values ->
+    values.sum() / values.size()
+}
+
+def groupAverage = { eigenvecBySample, sampleIds, component ->
+    average(sampleIds.collect { sampleId -> eigenvecBySample[sampleId][component] })
+}
+
+nextflow_workflow {
+
+    name "Test Workflow PLINK_PCA_ANCESTRY"
+    script "../main.nf"
+    config "tests/nextflow.config"
+    workflow "PLINK_PCA_ANCESTRY"
+
+    test("Should produce eigenvectors eigenvalues and a joined PCA tuple from one sex-imputed PLINK trio") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/pca_panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/sex.ex', checkIfExists: true)
+                ])
+                input[2] = Channel.value(2)
+                """
+            }
+        }
+
+        then {
+            def observedEigenvec = workflow.out.eigenvec.collect { tuple ->
+                [
+                    meta: tuple[0],
+                    file: new File(tuple[1].toString()).name,
+                    rows: readEigenvecRows(tuple[1])
+                ]
+            }
+            def observedEigenval = workflow.out.eigenval.collect { tuple ->
+                [
+                    meta: tuple[0],
+                    file: new File(tuple[1].toString()).name,
+                    rows: readEigenvalRows(tuple[1])
+                ]
+            }
+            def observedPcaTuples = workflow.out.pca_tuples.collect { tuple ->
+                [
+                    meta: tuple[0],
+                    eigenvec: new File(tuple[1].toString()).name,
+                    eigenval: new File(tuple[2].toString()).name,
+                    logfile: new File(tuple[3].toString()).name
+                ]
+            }
+            def observedEigenvecBySample = parseEigenvecBySample(observedEigenvec[0].rows)
+            def groupA = ['A1', 'A2', 'A3', 'A4']
+            def groupB = ['B1', 'B2', 'B3', 'B4']
+            def groupC = ['C1', 'C2', 'C3', 'C4']
+            def groupD = ['D1', 'D2', 'D3', 'D4']
+            def meanABPc1 = groupAverage(observedEigenvecBySample, groupA + groupB, 'pc1')
+            def meanCDPc1 = groupAverage(observedEigenvecBySample, groupC + groupD, 'pc1')
+            def meanABPc2 = groupAverage(observedEigenvecBySample, groupA + groupB, 'pc2')
+            def meanCDPc2 = groupAverage(observedEigenvecBySample, groupC + groupD, 'pc2')
+            def meanACPc1 = groupAverage(observedEigenvecBySample, groupA + groupC, 'pc1')
+            def meanBDPc1 = groupAverage(observedEigenvecBySample, groupB + groupD, 'pc1')
+            def meanACPc2 = groupAverage(observedEigenvecBySample, groupA + groupC, 'pc2')
+            def meanBDPc2 = groupAverage(observedEigenvecBySample, groupB + groupD, 'pc2')
+            def pc1Contrast = (meanABPc1 - meanCDPc1).abs()
+            def pc1OffAxisContrast = (meanABPc2 - meanCDPc2).abs()
+            def pc2Contrast = (meanACPc2 - meanBDPc2).abs()
+            def pc2OffAxisContrast = (meanACPc1 - meanBDPc1).abs()
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedEigenvec.size() == 1 : "expected one eigenvec output observed ${observedEigenvec.size()}" },
+                { assert observedEigenval.size() == 1 : "expected one eigenval output observed ${observedEigenval.size()}" },
+                { assert observedPcaTuples.size() == 1 : "expected one joined PCA tuple observed ${observedPcaTuples.size()}" },
+                { assert observedEigenvec[0].meta.id == 'pca_panel' : "expected stable metadata observed ${observedEigenvec[0].meta}" },
+                { assert observedEigenvec[0].file == 'pca_panel.pca.eigenvec' : "expected canonical eigenvec name observed ${observedEigenvec[0].file}" },
+                { assert observedEigenval[0].file == 'pca_panel.pca.eigenval' : "expected canonical eigenval name observed ${observedEigenval[0].file}" },
+                { assert observedPcaTuples[0].logfile == 'pca_panel.pca.log' : "expected canonical PCA log name observed ${observedPcaTuples[0].logfile}" },
+                { assert observedEigenvec[0].rows[0] == ['FID', 'IID', 'PC1', 'PC2'] : "expected PLINK header with the requested two PCs observed ${observedEigenvec[0].rows[0]}" },
+                { assert observedEigenvec[0].rows.size() == 17 : "expected header plus 16 samples observed ${observedEigenvec[0].rows.size()} rows" },
+                { assert observedEigenval[0].rows.size() == 2 : "expected two eigenvalues for the requested PCs observed ${observedEigenval[0].rows}" },
+                { assert pc1Contrast > 0.25 : "expected a strong A/B versus C/D contrast on PC1 observed ${pc1Contrast}" },
+                { assert pc1Contrast > pc1OffAxisContrast : "expected the A/B versus C/D structure to load mostly on PC1 observed main=${pc1Contrast} off-axis=${pc1OffAxisContrast}" },
+                { assert pc2Contrast > 0.25 : "expected a strong A/C versus B/D contrast on PC2 observed ${pc2Contrast}" },
+                { assert pc2Contrast > pc2OffAxisContrast : "expected the A/C versus B/D structure to load mostly on PC2 observed main=${pc2Contrast} off-axis=${pc2OffAxisContrast}" }
+            )
+        }
+    }
+
+    test("Should apply sex-associated marker exclusions before PCA") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/pca_panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/sex.ex', checkIfExists: true)
+                ])
+                input[2] = Channel.value(2)
+                """
+            }
+        }
+
+        then {
+            def observedLogLines = workflow.out.logfile.collect { tuple -> readTextLines(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedLogLines.size() == 1 : "expected one PCA log observed ${observedLogLines.size()}" },
+                { assert observedLogLines[0].any { it.contains('--exclude') && it.contains('sex.ex') } : "expected PCA command line to include the marker exclusion file observed ${observedLogLines[0]}" },
+                { assert observedLogLines[0].any { it.contains('--exclude: 112 variants remaining.') } : "expected the non-empty sex.ex list to leave 112 autosomal markers for PCA observed ${observedLogLines[0]}" }
+            )
+        }
+    }
+
+    test("Should restrict PCA to autosomal markers even when non-autosomal markers are present") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/pca_panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/non_autosomal.sex.ex', checkIfExists: true)
+                ])
+                input[2] = Channel.value(2)
+                """
+            }
+        }
+
+        then {
+            def observedLogLines = workflow.out.logfile.collect { tuple -> readTextLines(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedLogLines[0].any { it.contains('--autosome') } : "expected PCA command line to include autosome restriction observed ${observedLogLines[0]}" },
+                { assert observedLogLines[0].any { it.contains('120 out of 128 variants loaded from .bim file.') } : "expected the 8 chrX markers to be ignored by --autosome observed ${observedLogLines[0]}" },
+                { assert observedLogLines[0].any { it.contains('--exclude: 120 variants remaining.') } : "expected excluding X-only marker IDs to leave the autosomal marker count unchanged observed ${observedLogLines[0]}" },
+                { assert observedLogLines[0].any { it.contains('120 variants and 16 people pass filters and QC.') } : "expected the full autosomal panel to remain for PCA observed ${observedLogLines[0]}" }
+            )
+        }
+    }
+
+    test("Should run PCA when sex.ex is empty") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/pca_panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/empty.sex.ex', checkIfExists: true)
+                ])
+                input[2] = Channel.value(2)
+                """
+            }
+        }
+
+        then {
+            def observedEigenvec = workflow.out.eigenvec.collect { tuple -> readEigenvecRows(tuple[1]) }
+            def observedLogLines = workflow.out.logfile.collect { tuple -> readTextLines(tuple[1]) }
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedEigenvec.size() == 1 : "expected PCA to emit an eigenvector file with empty sex.ex observed ${observedEigenvec.size()}" },
+                { assert observedEigenvec[0][0] == ['FID', 'IID', 'PC1', 'PC2'] : "expected header-preserving PCA output with empty sex.ex observed ${observedEigenvec[0][0]}" },
+                { assert !observedLogLines[0].any { it.contains('--exclude:') } : "expected no exclusion step to be applied for empty sex.ex observed ${observedLogLines[0]}" },
+                { assert observedLogLines[0].any { it.contains('120 variants and 16 people pass filters and QC.') } : "expected the full autosomal panel to remain when sex.ex is empty observed ${observedLogLines[0]}" }
+            )
+        }
+    }
+
+    test("Should fail clearly when no autosomal markers remain after exclusions") {
+
+        when {
+            workflow {
+                """
+                input[0] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/pca_panel.bed', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.bim', checkIfExists: true),
+                    file('${fixtureDirPath}/pca_panel.fam', checkIfExists: true)
+                ])
+                input[1] = Channel.of([
+                    [id: 'pca_panel'],
+                    file('${fixtureDirPath}/all_autosomal.sex.ex', checkIfExists: true)
+                ])
+                input[2] = Channel.value(2)
+                """
+            }
+        }
+
+        then {
+            expect {
+                with(workflow) {
+                    assert !success
+                    assert errorMessage.contains('did not find any autosomal markers remaining after applying sex exclusions') : "expected explicit empty-autosome failure observed ${errorMessage}"
+                }
+            }
+        }
+    }
+}

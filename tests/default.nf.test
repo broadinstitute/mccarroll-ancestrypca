@@ -1,32 +1,104 @@
+def fixtureDir = new File('tests/fixtures/integration_pipeline').canonicalFile
+def expectedPrefix = 'kg__query__all_contigs'
+
+def absoluteManifestFile = File.createTempFile('ancestrypca-integration-', '.csv')
+absoluteManifestFile.deleteOnExit()
+
+def manifestLines = new File(fixtureDir, 'source_manifest.csv').readLines()
+def manifestHeader = manifestLines[0]
+def manifestRows = manifestLines.tail().collect { line ->
+    def columns = line.split(',', -1)
+    [
+        columns[0],
+        new File(fixtureDir.parentFile.parentFile.parentFile, columns[1]).canonicalPath,
+        new File(fixtureDir.parentFile.parentFile.parentFile, columns[2]).canonicalPath
+    ].join(',')
+}
+absoluteManifestFile.text = ([manifestHeader] + manifestRows).join('\n') + '\n'
+
+def readTextLines = { path ->
+    new File(path.toString()).readLines().findAll { it != null }
+}
+
+def parseEigenvals = { path ->
+    readTextLines(path).findAll { it.trim() }.collect { it as BigDecimal }
+}
+
+def parseSexcheckRows = { path ->
+    readTextLines(path).findAll { it.trim() }.collect { line -> line.trim().split(/\s+/) as List<String> }
+}
+
+def parseBimContigs = { path ->
+    readTextLines(path)
+        .findAll { it.trim() }
+        .collect { line -> line.split(/\s+/)[0] }
+        .inject([]) { ordered, contig ->
+            ordered && ordered[-1] == contig ? ordered : ordered + contig
+        }
+}
+
+def relativeDifference = { observed, expected ->
+    expected == 0G ? observed.abs() : ((observed - expected).abs() / expected.abs())
+}
+
 nextflow_pipeline {
 
     name "Test pipeline"
     script "../main.nf"
     tag "pipeline"
 
-    test("-profile test") {
+    test("Should run the full ancestry pipeline wiring on the committed local integration fixture") {
 
         when {
             params {
                 outdir = "$outputDir"
+                input = absoluteManifestFile.canonicalPath
+                requested_contigs_file = new File(fixtureDir, 'requested_contigs.txt').canonicalPath
+                fasta = new File(fixtureDir, 'reference.fa').canonicalPath
+                ld_bed = new File(fixtureDir, 'ld_regions.bed').canonicalPath
+                sex_assoc_p = 0.01
+                pca_components = 2
             }
         }
 
         then {
-            // stable_name: All files + folders in ${params.outdir}/ with a stable name
-            def stable_name = getAllFilesFromDir(params.outdir, relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}'])
-            // stable_path: All files in ${params.outdir}/ with stable content
-            def stable_path = getAllFilesFromDir(params.outdir, ignoreFile: 'tests/.nftignore')
+            def publishedDir = new File(outputDir)
+            def topLevelEntries = publishedDir.listFiles().collect { it.name }.sort()
+            def expectedEntries = [
+                "${expectedPrefix}.pca.eigenval",
+                "${expectedPrefix}.pca.eigenvec",
+                "${expectedPrefix}.sex.ex",
+                "${expectedPrefix}.sex_ambiguous.samples",
+                "${expectedPrefix}.sex_assoc.assoc.fisher",
+                "${expectedPrefix}.sex_confident.keep",
+                "${expectedPrefix}.sex_imputed.bed",
+                "${expectedPrefix}.sex_imputed.bim",
+                "${expectedPrefix}.sex_imputed.fam",
+                "${expectedPrefix}.sex_imputed.sexcheck",
+                'pipeline_info'
+            ].sort()
+            def sexcheckPath = new File(publishedDir, "${expectedPrefix}.sex_imputed.sexcheck")
+            def eigenvalPath = new File(publishedDir, "${expectedPrefix}.pca.eigenval")
+            def bimPath = new File(publishedDir, "${expectedPrefix}.sex_imputed.bim")
+            def versionsPath = new File(publishedDir, 'pipeline_info/ancestrypca_software_versions.yml')
+            def sexcheckRows = parseSexcheckRows(sexcheckPath)
+            def observedSexCodes = sexcheckRows.tail().collect { row -> row[3] }.unique().sort()
+            def eigenvals = parseEigenvals(eigenvalPath)
+            def observedContigs = parseBimContigs(bimPath)
+
             assertAll(
-                { assert workflow.success},
-                { assert snapshot(
-                    // pipeline versions.yml file for multiqc from which Nextflow version is removed because we test pipelines on multiple Nextflow versions
-                    removeNextflowVersion("$outputDir/pipeline_info/ancestrypca_software_mqc_versions.yml"),
-                    // All stable path name, with a relative path
-                    stable_name,
-                    // All files with stable contents
-                    stable_path
-                ).match() }
+                { assert workflow.success },
+                { assert topLevelEntries == expectedEntries : "expected flat published outputs ${expectedEntries} observed ${topLevelEntries}" },
+                { assert versionsPath.exists() : "expected software versions file at ${versionsPath}" },
+                { assert sexcheckPath.exists() : "expected canonical published sexcheck file at ${sexcheckPath}" },
+                { assert sexcheckRows.size() == 17 : "expected sexcheck header plus 16 donors observed ${sexcheckRows.size()} rows" },
+                { assert observedSexCodes == ['1', '2'] : "expected confidently imputed male and female SNPSEX calls observed ${observedSexCodes}" },
+                { assert new File(publishedDir, "${expectedPrefix}.sex_confident.keep").text.readLines().size() == 16 : 'expected all 16 donors in the confident keep list' },
+                { assert new File(publishedDir, "${expectedPrefix}.sex.ex").text.readLines().findAll { it }.size() > 0 : 'expected at least one sex-associated exclusion marker' },
+                { assert eigenvals.size() == 2 : "expected two PCA eigenvalues observed ${eigenvals}" },
+                { assert relativeDifference(eigenvals[0], 11.30G) < 0.12G : "expected PC1 eigenvalue near 11.30 observed ${eigenvals[0]}" },
+                { assert relativeDifference(eigenvals[1], 6.15G) < 0.18G : "expected PC2 eigenvalue near 6.15 observed ${eigenvals[1]}" },
+                { assert observedContigs == ['1', '2', '10', '23'] : "expected requested contig ordering to be preserved in the final PLINK BIM observed ${observedContigs}" }
             )
         }
     }

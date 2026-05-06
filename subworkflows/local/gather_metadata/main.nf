@@ -18,9 +18,20 @@ workflow GATHER_METADATA {
 
     INSPECT_VCF_INDEX_PAIR(source_pairs)
 
-    // Input: source tuples [meta, path(vcf), path(tbi)] joined with inspection outputs.
-    // Emits: tuples [meta, path(vcf), path(tbi), path(inspection.tsv)] for each inspected source file.
-    ch_inspected_sources = source_pairs.join(INSPECT_VCF_INDEX_PAIR.out.inspection)
+    // Input: source tuples [meta, path(vcf), path(tbi)] plus matching inspection outputs.
+    // Emits: tuples [meta, path(vcf), path(tbi), path(inspection.tsv)] joined by source id and file names.
+    ch_inspected_sources = source_pairs
+        .map { meta, vcf, tbi ->
+            [buildInspectionJoinKey(meta, vcf.name, tbi.name), meta, vcf, tbi]
+        }
+        .join(
+            INSPECT_VCF_INDEX_PAIR.out.inspection.map { meta, inspectionFile ->
+                [buildInspectionJoinKeyFromFile(meta, inspectionFile), meta, inspectionFile]
+            }
+        )
+        .map { _joinKey, meta, vcf, tbi, _inspectionMeta, inspectionFile ->
+            [meta, vcf, tbi, inspectionFile]
+        }
 
     // Input: inspected source tuples plus the requested contig set.
     // Emits: planned tuples [meta_with_source_contig_count, path(vcf), path(tbi), List<contigPlanMap>] for requested contigs only.
@@ -83,4 +94,22 @@ def createContigSourcePairGroup(meta, vcf, tbi, inspectionFile, requestedContigS
     def sourceMeta = meta + [source_contig_count: sourceContigCount]
 
     contigPlanList ? [[sourceMeta, vcf, tbi, contigPlanList]] : []
+}
+
+def buildInspectionJoinKey(meta, vcfName, tbiName) {
+    [meta.id, vcfName, tbiName]
+}
+
+def buildInspectionJoinKeyFromFile(meta, inspectionFile) {
+    def firstDataRow = inspectionFile.text
+        .readLines()
+        .drop(1)
+        .find { row -> row?.trim() }
+
+    if (!firstDataRow) {
+        error("Inspection file '${inspectionFile.name}' does not contain any data rows.")
+    }
+
+    def columns = firstDataRow.split('\t', -1)
+    buildInspectionJoinKey(meta, columns[2], columns[3])
 }

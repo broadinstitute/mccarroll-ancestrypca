@@ -19,21 +19,17 @@
 > [!NOTE]
 > If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/usage/installation) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/usage/introduction#how-to-run-a-pipeline) with `-profile test` before running the workflow on actual data.
 
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
-
-First, prepare a samplesheet with your input data that looks as follows:
+First, prepare a manifest with one row per source VCF/BCF input. The historical `vcf` and `tbi` column names are still used, but the pipeline accepts either VCF or BCF in `vcf` and either TBI or CSI in `tbi` when supported by that variant file.
 
 `samplesheet.csv`:
 
 ```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
+source,vcf,tbi
+cohort,/path/to/inputs/cohort.vcf.gz,/path/to/inputs/cohort.vcf.gz.csi
+reference,/path/to/inputs/reference.bcf,/path/to/inputs/reference.bcf.csi
 ```
 
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
-
--->
+Each row represents one source dataset and its matching index. The pipeline currently expects exactly two sources in the manifest.
 
 Now, you can run the pipeline using:
 

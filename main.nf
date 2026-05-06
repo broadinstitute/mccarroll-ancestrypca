@@ -30,6 +30,7 @@ workflow MCCARROLL_ANCESTRYPCA {
     take:
     source_manifest_rows // channel: manifest rows read in from --input
     requested_contigs_file // path: requested contigs file applied to all sources
+    workflow_output_dir // string: resolved Nextflow output directory for workflow-owned artifacts
 
     main:
 
@@ -38,8 +39,19 @@ workflow MCCARROLL_ANCESTRYPCA {
     //
     ANCESTRYPCA (
         source_manifest_rows,
-        requested_contigs_file
+        requested_contigs_file,
+        workflow_output_dir
     )
+
+    emit:
+    sex_imputed_tuples    = ANCESTRYPCA.out.sex_imputed_tuples
+    sexcheck              = ANCESTRYPCA.out.sexcheck
+    sex_confident_keep    = ANCESTRYPCA.out.sex_confident_keep
+    sex_ambiguous_samples = ANCESTRYPCA.out.sex_ambiguous_samples
+    sex_assoc_fisher      = ANCESTRYPCA.out.sex_assoc_fisher
+    sex_ex                = ANCESTRYPCA.out.sex_ex
+    pca_eigenvec          = ANCESTRYPCA.out.pca_eigenvec
+    pca_eigenval          = ANCESTRYPCA.out.pca_eigenval
 }
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -50,6 +62,8 @@ workflow MCCARROLL_ANCESTRYPCA {
 workflow {
 
     main:
+    resolved_output_dir = workflow.outputDir.toString()
+
     //
     // SUBWORKFLOW: Run initialisation tasks
     //
@@ -58,7 +72,7 @@ workflow {
         params.validate_params,
         params.monochrome_logs,
         args,
-        params.outdir,
+        resolved_output_dir,
         params.input,
         params.help,
         params.help_full,
@@ -72,15 +86,69 @@ workflow {
     //
     MCCARROLL_ANCESTRYPCA (
         PIPELINE_INITIALISATION.out.source_manifest_rows,
-        params.requested_contigs_file
+        params.requested_contigs_file,
+        resolved_output_dir
     )
+
     //
     // SUBWORKFLOW: Run completion tasks
     //
     PIPELINE_COMPLETION (
-        params.outdir,
+        resolved_output_dir,
         params.monochrome_logs,
     )
+
+    publish:
+    sex_imputed_plink     = MCCARROLL_ANCESTRYPCA.out.sex_imputed_tuples
+    sexcheck              = MCCARROLL_ANCESTRYPCA.out.sexcheck
+    sex_confident_keep    = MCCARROLL_ANCESTRYPCA.out.sex_confident_keep
+    sex_ambiguous_samples = MCCARROLL_ANCESTRYPCA.out.sex_ambiguous_samples
+    sex_assoc_fisher      = MCCARROLL_ANCESTRYPCA.out.sex_assoc_fisher
+    sex_ex                = MCCARROLL_ANCESTRYPCA.out.sex_ex
+    pca_eigenvec          = MCCARROLL_ANCESTRYPCA.out.pca_eigenvec
+    pca_eigenval          = MCCARROLL_ANCESTRYPCA.out.pca_eigenval
+}
+
+output {
+    sex_imputed_plink {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    sexcheck {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    sex_confident_keep {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    sex_ambiguous_samples {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    sex_assoc_fisher {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    sex_ex {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    pca_eigenvec {
+        path '.'
+        mode params.publish_dir_mode
+    }
+
+    pca_eigenval {
+        path '.'
+        mode params.publish_dir_mode
+    }
 }
 
 /*
