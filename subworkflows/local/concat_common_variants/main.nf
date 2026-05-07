@@ -1,4 +1,4 @@
-include { BCFTOOLS_CONCAT_ORDERED as BCFTOOLS_CONCAT_COMMON_VARIANTS } from '../../../modules/local/bcftools_concat_ordered/main'
+include { BCFTOOLS_CONCAT_ORDERED as BCFTOOLS_CONCAT_COMMON_VARIANTS } from '../../../modules/local/bcftools/concat_ordered/main'
 
 workflow CONCAT_COMMON_VARIANTS {
     take:

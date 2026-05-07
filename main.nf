@@ -62,7 +62,7 @@ workflow MCCARROLL_ANCESTRYPCA {
 workflow {
 
     main:
-    resolved_output_dir = workflow.outputDir.toString()
+    resolved_output_dir = workflow.outputDir.toUri().toString()
 
     //
     // SUBWORKFLOW: Run initialisation tasks

@@ -7,19 +7,33 @@ process FILTER_DUPLICATE_VARIANT_IDS {
         'community.wave.seqera.io/library/bcftools_htslib:1.23.1--9f08ec665533d64a'}"
 
     input:
-    tuple val(meta), path(vcf), path(index), path(duplicate_counts)
+    tuple val(meta), path(vcf), path(index), path(id_list)
 
     output:
     tuple val(meta), path('*.vcf.gz'), emit: vcf
     tuple val(meta), path('*.tbi'), emit: tbi, optional: true
     tuple val(meta), path('*.csi'), emit: csi, optional: true
+    tuple val(meta), path('*.duplicate_id_counts.txt'), emit: duplicate_counts
     tuple val("${task.process}"), val('bcftools'), eval("bcftools --version | sed '1!d; s/^.*bcftools //'") , emit: versions, topic: versions
 
     script:
     def prefix = task.ext.prefix ?: "${meta.id}.dedup"
-    def duplicateIdsFile = "${prefix}.duplicate_ids.txt"
+    def duplicateCountsFile = "${meta.id}.duplicate_id_counts.txt"
+    def duplicateIdsFile = "${meta.id}.duplicate_ids.txt"
     """
-    cut -f 2 "${duplicate_counts}" > "${duplicateIdsFile}"
+    sort "${id_list}" \
+        | uniq -c \
+        | awk '
+            \$1 > 1 {
+                count = \$1
+                \$1 = ""
+                sub(/^[[:space:]]+/, "")
+                print count "\\t" \$0
+            }
+        ' \
+        > "${duplicateCountsFile}"
+
+    cut -f 2- "${duplicateCountsFile}" > "${duplicateIdsFile}"
 
     if [[ -s "${duplicateIdsFile}" ]]; then
         bcftools view \
@@ -41,9 +55,11 @@ process FILTER_DUPLICATE_VARIANT_IDS {
 
     stub:
     def prefix = task.ext.prefix ?: "${meta.id}.dedup"
-    def duplicateIdsFile = "${prefix}.duplicate_ids.txt"
+    def duplicateCountsFile = "${meta.id}.duplicate_id_counts.txt"
+    def duplicateIdsFile = "${meta.id}.duplicate_ids.txt"
     """
-    cut -f 2 "${duplicate_counts}" > "${duplicateIdsFile}"
+    : > "${duplicateCountsFile}"
+    cut -f 2- "${duplicateCountsFile}" > "${duplicateIdsFile}"
 
     if [[ -s "${duplicateIdsFile}" ]]; then
         printf '##fileformat=VCFv4.2\n' > "${prefix}.vcf"
