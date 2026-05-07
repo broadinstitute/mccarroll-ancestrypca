@@ -352,7 +352,7 @@ nextflow_workflow {
         }
     }
 
-    test("Should fail on duplicate variant IDs after ID standardization") {
+    test("Should remove all records with duplicate variant IDs after ID standardization") {
 
         when {
             workflow {
@@ -375,37 +375,49 @@ nextflow_workflow {
         }
 
         then {
-            def findDuplicateCountsFile = { artifactFileName ->
-                def artifactRoot = new File('.nf-test/tests')
-                def matchingArtifacts = []
-
-                artifactRoot.eachFileRecurse { file ->
-                    if (file.isFile() && file.name == artifactFileName) {
-                        matchingArtifacts << file
-                    }
-                }
-
-                if (!matchingArtifacts) {
-                    throw new RuntimeException("Could not find duplicate-count artifact ${artifactFileName} under ${artifactRoot.absolutePath}")
-                }
-
-                matchingArtifacts.max { it.lastModified() }
+            def observedTuples = workflow.out.cleaned_tuples.collect { tuple ->
+                def meta = tuple[0]
+                [
+                    id        : meta.id,
+                    contig    : meta.contig,
+                    vcf       : new File(tuple[1].toString()).name,
+                    idx       : new File(tuple[2].toString()).name,
+                    variantIds: queryVariantIds(tuple[1])
+                ]
             }
-
-            expect {
-                with(workflow) {
-                    assert !success
-                    assert errorMessage.contains("Duplicate variant IDs detected for 'duplicate_chr1__chr1'") : "expected duplicate ID failure observed ${errorMessage}"
-                    def duplicateCountsFile = findDuplicateCountsFile('duplicate_chr1__chr1.duplicate_id_counts.txt')
-                    printVerboseNote('duplicate-id standardized before', 'chr1\t101\tA\tG\t.\t0/1')
-                    printVerboseNote('duplicate-id standardized after', duplicateCountsFile.text.trim())
-                    assert duplicateCountsFile.text == '2\tchr1:101:A:G\n' : "expected duplicate-count artifact content observed ${duplicateCountsFile.text}"
-                }
+            def observedTuple = observedTuples ? observedTuples[0] : [:]
+            def duplicateCountFiles = workflow.out.duplicate_counts.collect { tuple ->
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                new File(duplicateCountsPath).text
             }
+            def duplicateCounts = duplicateCountFiles ? duplicateCountFiles[0] : null
+
+            printVerboseTransform(
+                'duplicate-id removal',
+                [
+                    'chr1\t101\tA\tG\tchr1:101:A:G\t0/1',
+                    'chr1\t101\tA\tG\tchr1:101:A:G\t0/1',
+                    'chr1\t120\tA\tC\tchr1:120:A:C\t0/1',
+                    'chr1\t130\tA\tG,T\tlegacy_partial_multi\t1/2',
+                    'chr1\t130\tA\tG\tlegacy_partial_match\t0/1'
+                ],
+                { observedTuple.variantIds ?: [] }
+            )
+            printVerboseNote('duplicate-id removal duplicate counts', duplicateCounts ?: 'none')
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one cleaned duplicate-id tuple observed ${observedTuples.size()}" },
+                { assert observedTuple.contig == 'chr1' : "expected chr1 cleaned tuple observed ${observedTuple.contig}" },
+                { assert observedTuple.vcf.endsWith('.vcf.gz') : "expected chr1 VCF output observed ${observedTuple.vcf}" },
+                { assert observedTuple.idx.endsWith('.csi') || observedTuple.idx.endsWith('.tbi') : "expected VCF index observed ${observedTuple.idx}" },
+                { assert observedTuple.variantIds == ['chr1:120:A:C', 'chr1:130:A:T'] : "expected unique records and non-conflicting split alleles to remain observed ${observedTuple.variantIds}" },
+                { assert duplicateCounts == '2\tchr1:101:A:G\n2\tchr1:130:A:G\n' : "expected duplicate-count artifact content observed ${duplicateCounts}" }
+            )
         }
     }
 
-    test("Should fail when multiallelic splitting creates duplicate variant IDs") {
+    test("Should remove only duplicated IDs after multiallelic splitting and keep unique split alleles") {
 
         when {
             workflow {
@@ -428,33 +440,39 @@ nextflow_workflow {
         }
 
         then {
-            def findDuplicateCountsFile = { artifactFileName ->
-                def artifactRoot = new File('.nf-test/tests')
-                def matchingArtifacts = []
-
-                artifactRoot.eachFileRecurse { file ->
-                    if (file.isFile() && file.name == artifactFileName) {
-                        matchingArtifacts << file
-                    }
-                }
-
-                if (!matchingArtifacts) {
-                    throw new RuntimeException("Could not find duplicate-count artifact ${artifactFileName} under ${artifactRoot.absolutePath}")
-                }
-
-                matchingArtifacts.max { it.lastModified() }
+            def observedTuples = workflow.out.cleaned_tuples.collect { tuple ->
+                def meta = tuple[0]
+                [
+                    id        : meta.id,
+                    contig    : meta.contig,
+                    vcf       : new File(tuple[1].toString()).name,
+                    idx       : new File(tuple[2].toString()).name,
+                    variantIds: queryVariantIds(tuple[1])
+                ]
             }
-
-            expect {
-                with(workflow) {
-                    assert !success
-                    assert errorMessage.contains("Duplicate variant IDs detected for 'duplicate_after_split_chr1__chr1': chr1:101:A:G") : "expected duplicate-after-split failure observed ${errorMessage}"
-                    def duplicateCountsFile = findDuplicateCountsFile('duplicate_after_split_chr1__chr1.duplicate_id_counts.txt')
-                    printVerboseNote('duplicate-after-split before', 'chr1\t101\tA\tG,T\t.\t1/2')
-                    printVerboseNote('duplicate-after-split after', duplicateCountsFile.text.trim())
-                    assert duplicateCountsFile.text == '2\tchr1:101:A:G\n' : "expected duplicate-count artifact content observed ${duplicateCountsFile.text}"
-                }
+            def observedTuple = observedTuples ? observedTuples[0] : [:]
+            def duplicateCountFiles = workflow.out.duplicate_counts.collect { tuple ->
+                def duplicateCountsPath = tuple[1] instanceof Map ? tuple[1].path : tuple[1].toString()
+                new File(duplicateCountsPath).text
             }
+            def duplicateCounts = duplicateCountFiles ? duplicateCountFiles[0] : null
+
+            printVerboseTransform(
+                'duplicate-after-split removal',
+                ['chr1\t101\tA\tG\tchr1:101:A:G\t1/0', 'chr1\t101\tA\tT\tchr1:101:A:T\t0/1'],
+                { observedTuple.variantIds ?: [] }
+            )
+            printVerboseNote('duplicate-after-split duplicate counts', duplicateCounts ?: 'none')
+
+            assertAll(
+                { assert workflow.success },
+                { assert observedTuples.size() == 1 : "expected one cleaned duplicate-after-split tuple observed ${observedTuples.size()}" },
+                { assert observedTuple.contig == 'chr1' : "expected chr1 cleaned tuple observed ${observedTuple.contig}" },
+                { assert observedTuple.vcf.endsWith('.vcf.gz') : "expected chr1 VCF output observed ${observedTuple.vcf}" },
+                { assert observedTuple.idx.endsWith('.csi') || observedTuple.idx.endsWith('.tbi') : "expected VCF index observed ${observedTuple.idx}" },
+                { assert observedTuple.variantIds == ['chr1:101:A:T'] : "expected only the non-duplicated split allele to remain observed ${observedTuple.variantIds}" },
+                { assert duplicateCounts == '2\tchr1:101:A:G\n' : "expected duplicate-count artifact content observed ${duplicateCounts}" }
+            )
         }
     }
 }

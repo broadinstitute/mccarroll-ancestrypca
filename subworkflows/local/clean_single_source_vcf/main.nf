@@ -1,6 +1,8 @@
 include { BCFTOOLS_NORM as BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE } from '../../../modules/nf-core/bcftools/norm/main'
 include { BCFTOOLS_QUERY as BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE } from '../../../modules/nf-core/bcftools/query/main'
 include { BCFTOOLS_PLUGINFIXPLOIDY as BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE } from '../../../modules/nf-core/bcftools/pluginfixploidy/main'
+include { FILTER_DUPLICATE_VARIANT_IDS } from '../../../modules/local/filter_duplicate_variant_ids/main'
+include { SET_VARIANT_IDS } from '../../../modules/local/set_variant_ids/main'
 
 workflow CLEAN_SINGLE_SOURCE_VCF {
     take:
@@ -49,8 +51,18 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
             validateUniqueVariantIds(meta, annotatedVcf, annotatedIndex, idListFile)
         }
 
+    FILTER_DUPLICATE_VARIANT_IDS(
+        ch_duplicate_checks
+    )
+
+    // Input: duplicate-filtered variant outputs plus their indexes.
+    // Emits: tuples [meta, path(filtered_variants), path(index)] for the downstream fixploidy step.
+    ch_duplicate_filtered_index = FILTER_DUPLICATE_VARIANT_IDS.out.csi.mix(FILTER_DUPLICATE_VARIANT_IDS.out.tbi)
+    ch_duplicate_filtered_tuples = FILTER_DUPLICATE_VARIANT_IDS.out.vcf
+        .join(ch_duplicate_filtered_index)
+
     BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE(
-        ch_duplicate_checks.map { meta, annotatedVcf, annotatedIndex, _duplicateCounts -> [meta, annotatedVcf, annotatedIndex] },
+        ch_duplicate_filtered_tuples,
         channel.value([]),
         channel.value([]),
         channel.value([]),
@@ -72,6 +84,7 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
     ch_versions = BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE.out.versions_bcftools
         .mix(SET_VARIANT_IDS.out.versions)
         .mix(BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE.out.versions_bcftools)
+        .mix(FILTER_DUPLICATE_VARIANT_IDS.out.versions)
         .mix(BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE.out.versions_bcftools)
 
     emit:
@@ -92,53 +105,5 @@ def validateUniqueVariantIds(meta, annotatedVcf, annotatedIndex, idListFile) {
         "${duplicateCounts[variantId]}\t${variantId}"
     }.join('\n') + (duplicates ? '\n' : '')
 
-    if (duplicates) {
-        error("Duplicate variant IDs detected for '${meta.id}': ${duplicates.keySet().sort().join(', ')}")
-    }
-
-    [meta, annotatedVcf, annotatedIndex, duplicateCountsFile]
-}
-
-process SET_VARIANT_IDS {
-    tag "${meta.id}"
-    label 'process_low'
-
-    container "${workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
-        'https://community-cr-prod.seqera.io/docker/registry/v2/blobs/sha256/0b/0b4d52ca9a56d07be3f78a12af654e5116f5112908dba277e6796fd9dfb83fe5/data' :
-        'community.wave.seqera.io/library/bcftools_htslib:1.23.1--9f08ec665533d64a'}"
-
-    input:
-    tuple val(meta), path(vcf), path(index)
-
-    output:
-    tuple val(meta), path('*.bcf.gz'), emit: vcf_bcf, optional: true
-    tuple val(meta), path('*.vcf.gz'), emit: vcf_gz, optional: true
-    tuple val(meta), path('*.csi'), emit: csi, optional: true
-    tuple val(meta), path('*.tbi'), emit: tbi, optional: true
-    tuple val("${task.process}"), val('bcftools'), eval("bcftools --version | sed '1!d; s/^.*bcftools //'") , emit: versions, topic: versions
-
-    script:
-    def outputType = task.ext.output_type ?: 'b'
-    def outputExtension = outputType == 'z' ? 'vcf.gz' : 'bcf.gz'
-    def writeIndexArg = outputType == 'z' ? '--write-index=tbi' : '--write-index'
-    def prefix = "${meta.id}.annotated"
-    """
-    bcftools annotate \
-        --remove ID \
-        --set-id '%CHROM:%POS:%REF:%ALT' \
-        --output-type ${outputType} \
-        ${writeIndexArg} \
-        --output ${prefix}.${outputExtension} \
-        ${vcf}
-    """
-
-    stub:
-    def outputType = task.ext.output_type ?: 'b'
-    def outputExtension = outputType == 'z' ? 'vcf.gz' : 'bcf.gz'
-    def indexExtension = outputType == 'z' ? 'tbi' : 'csi'
-    def prefix = "${meta.id}.annotated"
-    """
-    echo '##fileformat=VCFv4.2' | gzip > ${prefix}.${outputExtension}
-    touch ${prefix}.${outputExtension}.${indexExtension}
-    """
+    [meta, annotatedVcf, annotatedIndex, file(duplicateCountsFile)]
 }

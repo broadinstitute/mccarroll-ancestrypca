@@ -322,6 +322,10 @@ while read -r contig; do
 
     kg_annotated="${contig_cleanup_dir}/kg.${contig}.annotated.bcf"
     query_annotated="${contig_cleanup_dir}/query.${contig}.annotated.bcf"
+    kg_filtered="${contig_cleanup_dir}/kg.${contig}.filtered.bcf"
+    query_filtered="${contig_cleanup_dir}/query.${contig}.filtered.bcf"
+    kg_duplicate_ids="${contig_cleanup_dir}/kg.${contig}.duplicate_ids.txt"
+    query_duplicate_ids="${contig_cleanup_dir}/query.${contig}.duplicate_ids.txt"
 
     kg_fixed="${contig_cleanup_dir}/kg.${contig}.fixed.bcf"
     query_fixed="${contig_cleanup_dir}/query.${contig}.fixed.bcf"
@@ -364,26 +368,50 @@ while read -r contig; do
     bcftools query -f '%ID\n' "$kg_annotated" \
         | sort \
         | uniq -c \
-        | awk '$1 > 1' \
+        | awk '$1 > 1 { count = $1; $1 = ""; sub(/^[[:space:]]+/, ""); print count "\t" $0 }' \
         > "${contig_cleanup_dir}/kg.${contig}.duplicate_id_counts.txt"
+    cut -f 2- "${contig_cleanup_dir}/kg.${contig}.duplicate_id_counts.txt" > "$kg_duplicate_ids"
 
     log "Check duplicate IDs for query ${contig}"
     bcftools query -f '%ID\n' "$query_annotated" \
         | sort \
         | uniq -c \
-        | awk '$1 > 1' \
+        | awk '$1 > 1 { count = $1; $1 = ""; sub(/^[[:space:]]+/, ""); print count "\t" $0 }' \
         > "${contig_cleanup_dir}/query.${contig}.duplicate_id_counts.txt"
+    cut -f 2- "${contig_cleanup_dir}/query.${contig}.duplicate_id_counts.txt" > "$query_duplicate_ids"
+
+    log "Remove duplicate standardized IDs for kg ${contig}"
+    if [ -s "$kg_duplicate_ids" ]; then
+        bcftools view \
+            -e "ID=@${kg_duplicate_ids}" \
+            -Ob \
+            -o "$kg_filtered" \
+            "$kg_annotated"
+    else
+        cp "$kg_annotated" "$kg_filtered"
+    fi
+
+    log "Remove duplicate standardized IDs for query ${contig}"
+    if [ -s "$query_duplicate_ids" ]; then
+        bcftools view \
+            -e "ID=@${query_duplicate_ids}" \
+            -Ob \
+            -o "$query_filtered" \
+            "$query_annotated"
+    else
+        cp "$query_annotated" "$query_filtered"
+    fi
 
     log "Fix ploidy for kg ${contig}"
     bcftools +fixploidy \
-        "$kg_annotated" \
+        "$kg_filtered" \
         -Ob \
         -o "$kg_fixed" \
         -- -f 2
 
     log "Fix ploidy for query ${contig}"
     bcftools +fixploidy \
-        "$query_annotated" \
+        "$query_filtered" \
         -Ob \
         -o "$query_fixed" \
         -- -f 2

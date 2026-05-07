@@ -5,6 +5,7 @@ This directory contains the committed local fixture used by the top-level `main.
 Fixture shape:
 
 - two sources: `kg` and `query`
+- in this fixture, `kg` is the short internal label for the 1kg source
 - four requested contigs: `chr1`, `chr2`, `chr10`, `chrX`
 - one VCF/TBI pair per source/contig
 - one reference FASTA shared by all source files
