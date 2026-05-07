@@ -40,6 +40,7 @@ def validateNormalizedTuples(inspectedTuples, requestedContigs) {
     def requestedContigSet = requestedContigs as Set
     def problems = []
     def candidateNormalizedTuples = []
+    def observedContigs = [] as Set
 
     inspectedTuples.each { tuple ->
         def meta = tuple.meta
@@ -57,12 +58,13 @@ def validateNormalizedTuples(inspectedTuples, requestedContigs) {
         }
 
         if (okContigRows.size() != 1) {
-            def observedContigs = okContigRows.collect { row -> row.contig }
-            problems << "Expected normalized VCF '${vcf.name}' to contain exactly one contig, observed ${okContigRows.size()} (${observedContigs})"
+            def rowObservedContigs = okContigRows.collect { row -> row.contig }
+            problems << "Expected normalized VCF '${vcf.name}' to contain exactly one contig, observed ${okContigRows.size()} (${rowObservedContigs})"
             return
         }
 
         def detectedContig = okContigRows[0].contig
+        observedContigs << detectedContig
 
         if (meta.contig != detectedContig) {
             problems << "Expected normalized VCF '${vcf.name}' to contain contig '${meta.contig}', observed '${detectedContig}'"
@@ -88,7 +90,17 @@ def validateNormalizedTuples(inspectedTuples, requestedContigs) {
     }
 
     if (problems) {
-        error("Normalized VCF validation failed:\n- ${problems.join('\n- ')}")
+        def requestedSummary = requestedContigs ? requestedContigs.join(', ') : '<none>'
+        def observedSummary = observedContigs ? observedContigs.toList().sort().join(', ') : '<none>'
+        def diagnosticMessage = """Normalized VCF validation failed.
+Requested contigs: ${requestedSummary}
+Observed normalized contigs: ${observedSummary}
+Problems:
+- ${problems.join('\n- ')}
+Hint: ensure --requested_contigs_file only lists contigs present in every source manifest/input pair.""".stripIndent()
+
+        log.error(diagnosticMessage)
+        error(diagnosticMessage)
     }
 
     requestedContigs.collectMany { requestedContig ->

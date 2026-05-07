@@ -26,10 +26,10 @@ workflow MERGE_COMMON_VARIANTS_PER_CONTIG {
     // Emits: per-contig tuples [merged_meta, sourceATuple, sourceBTuple] after matching and validating both source collections.
     ch_paired_source_tuples = source_a_tuples
         .collect(flat: false)
-        .map { tuples -> tuples ?: [] }
-        .combine(source_b_tuples.collect(flat: false).map { tuples -> tuples ?: [] })
-        .flatMap { pair ->
-            validateAndPairSourceTuples(pair[0], pair[1])
+        .map { tuples -> ['paired_sources', tuples ?: []] }
+        .join(source_b_tuples.collect(flat: false).map { tuples -> ['paired_sources', tuples ?: []] })
+        .flatMap { _key, sourceATuples, sourceBTuples ->
+            validateAndPairSourceTuples(sourceATuples, sourceBTuples)
         }
 
     // Input: paired per-contig source tuples.

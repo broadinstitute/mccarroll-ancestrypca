@@ -79,15 +79,16 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input manifest provided through params.input
     //
 
-    // Input: nf-schema samplesheet rows shaped as [meta, vcf, tbi] from params.input.
+    // Input: nf-schema samplesheet rows shaped as [meta, variant_file, index_file] from params.input.
+    // The manifest preserves historical vcf/tbi column names, but values may be VCF or BCF plus a TBI or CSI index.
     // Emits: manifest row maps [source, vcf, tbi] consumed by the main ANCESTRYPCA workflow.
     channel
         .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
-        .map { meta, vcf, tbi ->
+        .map { meta, variantFile, indexFile ->
             [
                 source: meta.id,
-                vcf   : vcf,
-                tbi   : tbi
+                vcf   : variantFile,
+                tbi   : indexFile
             ]
         }
         .set { ch_source_manifest_rows }

@@ -2,60 +2,73 @@
 
 ## Introduction
 
-**mccarroll/ancestrypca** is a bioinformatics pipeline that ...
+**mccarroll/ancestrypca** is a Nextflow pipeline for harmonizing two indexed variant sources, intersecting shared variants, applying PLINK-based marker QC and sex filtering, and projecting donors into a joint ancestry PCA space.
 
-<!-- TODO nf-core:
-   Complete this sentence with a 2-3 sentence summary of what types of data the pipeline ingests, a brief overview of the
-   major pipeline sections and the types of output it produces. You're giving an overview to someone new
-   to nf-core here, in 15-20 seconds. For an example, see https://github.com/nf-core/rnaseq/blob/master/README.md#introduction
--->
+The pipeline expects exactly two input sources described in a CSV manifest. In a common use case, one source is a query cohort and the other is the [Thousand Genomes Project](https://www.internationalgenome.org/) reference cohort. For each source, it normalizes and cleans per-contig VCF or BCF inputs, removes duplicated standardized IDs within each source, merges exact shared sites across the two sources, converts the combined panel to PLINK, applies marker QC and sex-imputation filtering, and emits flat final outputs including `.sexcheck`, `.sex.ex`, `.assoc.fisher`, `.eigenvec`, and `.eigenval` files.
 
-<!-- TODO nf-core: Include a figure that guides the user through the major workflow steps. Many nf-core
-     workflows use the "tube map" design for that. See https://nf-co.re/docs/guidelines/graphic_design/workflow_diagrams#examples for examples.   -->
-<!-- TODO nf-core: Fill in short bullet-pointed list of the default steps in the pipeline -->
+At a high level, the workflow performs these stages:
+
+- validate the two-source manifest and requested contigs list
+- normalize and clean each source independently
+- intersect exact shared variants per contig and merge the two cohorts
+- convert the combined VCF to PLINK and run marker QC
+- impute sex, exclude sex-associated markers, and compute ancestry PCA
+- publish flat final outputs plus run metadata in `pipeline_info/`
 
 ## Usage
 
 > [!NOTE]
 > If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/usage/installation) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/usage/introduction#how-to-run-a-pipeline) with `-profile test` before running the workflow on actual data.
 
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
-
-First, prepare a samplesheet with your input data that looks as follows:
+First, prepare a manifest with one row per source VCF/BCF input. The historical `vcf` and `tbi` column names are still used, but the pipeline accepts either VCF or BCF in `vcf` and either TBI or CSI in `tbi` when supported by that variant file.
 
 `samplesheet.csv`:
 
 ```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
+source,vcf,tbi
+cohort,/path/to/inputs/cohort.vcf.gz,/path/to/inputs/cohort.vcf.gz.csi
+reference,/path/to/inputs/reference.bcf,/path/to/inputs/reference.bcf.csi
 ```
 
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
-
--->
+Each row represents one source dataset and its matching index. The pipeline currently expects exactly two sources in the manifest.
 
 Now, you can run the pipeline using:
 
-<!-- TODO nf-core: update the following command to include all required parameters for a minimal example -->
-
 ```bash
 nextflow run mccarroll/ancestrypca \
-   -profile <docker/singularity/.../institute> \
+   -profile docker \
    --input samplesheet.csv \
+   --requested_contigs_file requested_contigs.txt \
+   --fasta /path/to/reference.fasta.gz \
+   --ld_bed /path/to/ld.grch38.bed \
    --outdir <OUTDIR>
 ```
 
 > [!WARNING]
 > Please provide pipeline parameters via the CLI or Nextflow `-params-file` option. Custom config files including those provided by the `-c` Nextflow option can be used to provide any configuration _**except for parameters**_; see [docs](https://nf-co.re/docs/usage/getting_started/configuration#custom-configuration-files).
 
+The full usage guide is in [docs/usage.md](/Users/nemesh/mccarroll-ancestrypca/docs/usage.md).
+
+## Outputs
+
+Published outputs are written flat into `--outdir`, with run metadata under `pipeline_info/`. For a combined dataset prefix such as `1kg__query__all_contigs`, the published files include:
+
+- `1kg__query__all_contigs.sex_imputed.bed`
+- `1kg__query__all_contigs.sex_imputed.bim`
+- `1kg__query__all_contigs.sex_imputed.fam`
+- `1kg__query__all_contigs.sex_imputed.sexcheck`
+- `1kg__query__all_contigs.sex_confident.keep`
+- `1kg__query__all_contigs.sex_ambiguous.samples`
+- `1kg__query__all_contigs.sex_assoc.assoc.fisher`
+- `1kg__query__all_contigs.sex.ex`
+- `1kg__query__all_contigs.pca.eigenvec`
+- `1kg__query__all_contigs.pca.eigenval`
+
+The detailed output guide is in [docs/output.md](/Users/nemesh/mccarroll-ancestrypca/docs/output.md).
+
 ## Credits
 
 mccarroll/ancestrypca was originally written by James Nemesh.
-
-We thank the following people for their extensive assistance in the development of this pipeline:
-
-<!-- TODO nf-core: If applicable, make list of people who have also contributed -->
 
 ## Contributions and Support
 
@@ -63,10 +76,7 @@ If you would like to contribute to this pipeline, please see the [contributing g
 
 ## Citations
 
-<!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
-<!-- If you use mccarroll/ancestrypca for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
-
-
+There is not yet a pipeline-specific release DOI documented in this repository. If you use the workflow, cite the repository revision you ran together with the underlying nf-core framework and the toolchain used in your analysis.
 
 This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).
 

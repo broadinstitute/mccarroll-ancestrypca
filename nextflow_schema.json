@@ -118,6 +118,14 @@
                     "help_text": "Provide the association p-value cutoff used to build the sex-associated marker exclusion list.",
                     "fa_icon": "fas fa-filter"
                 },
+                "pca_components": {
+                    "type": "integer",
+                    "default": 20,
+                    "minimum": 1,
+                    "description": "Number of principal components to compute for ancestry PCA.",
+                    "help_text": "Provide the number of principal components passed to PLINK --pca after final marker filtering.",
+                    "fa_icon": "fas fa-chart-line"
+                },
                 "outdir": {
                     "type": "string",
                     "format": "directory-path",

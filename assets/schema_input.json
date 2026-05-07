@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/mccarroll/ancestrypca/master/assets/schema_input.json",
     "title": "mccarroll/ancestrypca pipeline - params.input schema",
-    "description": "Schema for the file provided with params.input",
+    "description": "Schema for the file provided with params.input. The manifest keeps the historical vcf/tbi column names, but accepts VCF or BCF inputs with either TBI or CSI indexes when supported by the file format.",
     "type": "array",
     "items": {
         "type": "object",
@@ -17,15 +17,15 @@
                 "type": "string",
                 "format": "file-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.vcf\\.gz$",
-                "errorMessage": "VCF path must be provided, cannot contain spaces, and must have extension '.vcf.gz'"
+                "pattern": "^([\\S\\s]*\/)?[^\\s\/]+(\\.vcf\\.gz|\\.bcf|\\.bcf\\.gz)$",
+                "errorMessage": "Variant path must be provided, cannot contain spaces, and must have extension '.vcf.gz', '.bcf', or '.bcf.gz'"
             },
             "tbi": {
                 "type": "string",
                 "format": "file-path",
                 "exists": true,
-                "pattern": "^([\\S\\s]*\\/)?[^\\s\\/]+\\.vcf\\.gz\\.tbi$",
-                "errorMessage": "Index path must be provided, cannot contain spaces, and must have extension '.vcf.gz.tbi'"
+                "pattern": "^([\\S\\s]*\/)?[^\\s\/]+(\\.vcf\\.gz\\.(tbi|csi)|\\.bcf\\.csi|\\.bcf\\.gz\\.csi)$",
+                "errorMessage": "Index path must be provided, cannot contain spaces, and must have extension '.vcf.gz.tbi', '.vcf.gz.csi', '.bcf.csi', or '.bcf.gz.csi'"
             }
         },
         "required": ["source", "vcf", "tbi"]

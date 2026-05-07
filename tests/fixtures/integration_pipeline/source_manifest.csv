@@ -1,0 +1,9 @@
+source,vcf,tbi
+kg,tests/fixtures/integration_pipeline/kg_chr1.vcf.gz,tests/fixtures/integration_pipeline/kg_chr1.vcf.gz.tbi
+kg,tests/fixtures/integration_pipeline/kg_chr2.vcf.gz,tests/fixtures/integration_pipeline/kg_chr2.vcf.gz.tbi
+kg,tests/fixtures/integration_pipeline/kg_chr10.vcf.gz,tests/fixtures/integration_pipeline/kg_chr10.vcf.gz.tbi
+kg,tests/fixtures/integration_pipeline/kg_chrX.vcf.gz,tests/fixtures/integration_pipeline/kg_chrX.vcf.gz.tbi
+query,tests/fixtures/integration_pipeline/query_chr1.vcf.gz,tests/fixtures/integration_pipeline/query_chr1.vcf.gz.tbi
+query,tests/fixtures/integration_pipeline/query_chr2.vcf.gz,tests/fixtures/integration_pipeline/query_chr2.vcf.gz.tbi
+query,tests/fixtures/integration_pipeline/query_chr10.vcf.gz,tests/fixtures/integration_pipeline/query_chr10.vcf.gz.tbi
+query,tests/fixtures/integration_pipeline/query_chrX.vcf.gz,tests/fixtures/integration_pipeline/query_chrX.vcf.gz.tbi

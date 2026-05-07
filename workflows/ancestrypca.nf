@@ -14,6 +14,7 @@ include { CONCAT_COMMON_VARIANTS } from '../subworkflows/local/concat_common_var
 include { CONVERT_COMMON_VCF_TO_PLINK } from '../subworkflows/local/convert_common_vcf_to_plink/main'
 include { PLINK_MARKER_QC } from '../subworkflows/local/plink_marker_qc/main'
 include { PLINK_SEX_IMPUTATION } from '../subworkflows/local/plink_sex_imputation/main'
+include { PLINK_PCA_ANCESTRY } from '../subworkflows/local/plink_pca/main'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -26,6 +27,7 @@ workflow ANCESTRYPCA {
     take:
     ch_source_manifest_rows // channel: manifest rows read in from --input
     requested_contigs_file  // path: requested contigs file applied to all sources
+    workflow_output_dir     // string: resolved Nextflow output directory for workflow-owned artifacts
     main:
 
     // Input: none.
@@ -34,10 +36,10 @@ workflow ANCESTRYPCA {
 
     //
     // STAGE: Prepare a single-source normalization request from manifest rows.
-    // The manifest contract is one row per explicit VCF/index pair with:
+    // The manifest contract is one row per explicit variant/index pair with:
     //   - source
-    //   - vcf
-    //   - tbi
+    //   - vcf (historical column name; accepts VCF or BCF)
+    //   - tbi (historical column name; accepts TBI or CSI when supported by the variant file)
     // The requested contig file is a separate pipeline-level input.
     //
     // Input: manifest row channel, one item per source/file pair as [source, vcf, tbi]-like map fields.
@@ -48,8 +50,12 @@ workflow ANCESTRYPCA {
         .map { rows -> validateTwoSourceManifest(rows) }
 
     // Input: workflow path argument to the requested contigs file.
-    // Emits: value channel containing one path(requested_contigs_file).
-    ch_requested_contigs_file = channel.value(file(requested_contigs_file))
+    // Emits: one resolved path(requested_contigs_file) for subworkflows that parse the file directly.
+    resolved_requested_contigs_file = resolveRequiredWorkflowFile(requested_contigs_file, 'requested_contigs_file')
+
+    // Input: resolved requested contigs path.
+    // Emits: value channel containing one path(requested_contigs_file) for workflows that expect a channel input.
+    ch_requested_contigs_file = channel.value(resolved_requested_contigs_file)
 
     // Input: params.ignore_requested_contig_order_validation boolean.
     // Emits: value channel containing one boolean controlling concat contig-order validation strictness.
@@ -75,12 +81,16 @@ workflow ANCESTRYPCA {
     ch_sex_impute_male_min = channel.value(params.sex_impute_male_min)
     ch_sex_assoc_p = channel.value(params.sex_assoc_p)
 
+    // Input: optional workflow parameter controlling the number of ancestry PCs to compute.
+    // Emits: value channel containing the resolved positive integer PC count.
+    ch_pca_components = channel.value(resolvePositiveIntegerParam(params.pca_components, 20, 'pca_components'))
+
     // Input: params.fasta path.
     // Emits: value channel containing one tuple [meta, fasta] shaped as [[id: 'reference'], path(fasta)].
     ch_reference_fasta = channel.value([[id: 'reference'], file(params.fasta)])
 
     // Input: manifest summary map with all rows and sorted source order.
-    // Emits: one tuple per source A manifest row shaped as [meta, path(vcf), path(tbi)] where meta.id == meta.source.
+    // Emits: one tuple per source A manifest row shaped as [meta, path(variant_file), path(index_file)] where meta.id == meta.source.
     ch_source_a_pairs = ch_normalization_manifest_rows
         .flatMap { manifest ->
             manifest.rows.findAll { row -> row.source == manifest.source_order[0] }
@@ -94,7 +104,7 @@ workflow ANCESTRYPCA {
         }
 
     // Input: manifest summary map with all rows and sorted source order.
-    // Emits: one tuple per source B manifest row shaped as [meta, path(vcf), path(tbi)] where meta.id == meta.source.
+    // Emits: one tuple per source B manifest row shaped as [meta, path(variant_file), path(index_file)] where meta.id == meta.source.
     ch_source_b_pairs = ch_normalization_manifest_rows
         .flatMap { manifest ->
             manifest.rows.findAll { row -> row.source == manifest.source_order[1] }
@@ -109,11 +119,11 @@ workflow ANCESTRYPCA {
 
     NORMALIZE_VCF_SOURCE_A(
         ch_source_a_pairs,
-        ch_requested_contigs_file
+        resolved_requested_contigs_file
     )
     NORMALIZE_VCF_SOURCE_B(
         ch_source_b_pairs,
-        ch_requested_contigs_file
+        resolved_requested_contigs_file
     )
 
     CLEAN_SINGLE_SOURCE_VCF_A(
@@ -168,6 +178,14 @@ workflow ANCESTRYPCA {
         ch_sex_assoc_p
     )
 
+    // Input: sex-imputed PLINK tuples, final sex-associated marker exclusions, and workflow-level PCA component count.
+    // Emits: PCA eigenvectors, eigenvalues, logs, and joined result tuples for downstream ancestry plotting.
+    PLINK_PCA_ANCESTRY(
+        PLINK_SEX_IMPUTATION.out.sex_imputed_tuples,
+        PLINK_SEX_IMPUTATION.out.sex_ex,
+        ch_pca_components
+    )
+
     // Input: version channels emitted by normalization and cleanup subworkflows.
     // Emits: one mixed versions channel containing version tuples/files from all executed leaves.
     ch_versions = ch_versions
@@ -180,6 +198,7 @@ workflow ANCESTRYPCA {
         .mix(CONVERT_COMMON_VCF_TO_PLINK.out.versions)
         .mix(PLINK_MARKER_QC.out.versions)
         .mix(PLINK_SEX_IMPUTATION.out.versions)
+        .mix(PLINK_PCA_ANCESTRY.out.versions)
 
     //
     // Collate and save software versions
@@ -206,11 +225,11 @@ workflow ANCESTRYPCA {
         }
 
     // Input: mixed version files plus formatted per-process version strings.
-    // Emits: one collated path(ancestrypca_software_versions.yml) in params.outdir/pipeline_info.
+    // Emits: one collated path(ancestrypca_software_versions.yml) in the resolved pipeline output directory.
     softwareVersionsToYAML(ch_versions.mix(topic_versions.versions_file))
         .mix(topic_versions_string)
         .collectFile(
-            storeDir: "${params.outdir}/pipeline_info",
+            storeDir: "${workflow_output_dir}/pipeline_info",
             name:  'ancestrypca_software_'  + 'versions.yml',
             sort: true,
             newLine: true
@@ -225,17 +244,25 @@ workflow ANCESTRYPCA {
     qc_pruned_tuples        = PLINK_MARKER_QC.out.qc_pruned_tuples  // channel: [ val(meta), path(bed), path(bim), path(fam) ]
     plink_qc_exclusions     = PLINK_MARKER_QC.out.ex                // channel: [ val(meta), path(ex) ]
     sex_imputed_tuples      = PLINK_SEX_IMPUTATION.out.sex_imputed_tuples // channel: [ val(meta), path(bed), path(bim), path(fam) ]
+    sexcheck               = PLINK_SEX_IMPUTATION.out.sexcheck     // channel: [ val(meta), path(sexcheck) ]
     sex_confident_keep      = PLINK_SEX_IMPUTATION.out.sex_confident_keep // channel: [ val(meta), path(keep) ]
     sex_ambiguous_samples   = PLINK_SEX_IMPUTATION.out.sex_ambiguous_samples // channel: [ val(meta), path(samples) ]
     sex_assoc_fisher        = PLINK_SEX_IMPUTATION.out.assoc_fisher // channel: [ val(meta), path(assoc.fisher) ]
     sex_ex                  = PLINK_SEX_IMPUTATION.out.sex_ex       // channel: [ val(meta), path(sex.ex) ]
+    pca_eigenvec            = PLINK_PCA_ANCESTRY.out.eigenvec       // channel: [ val(meta), path(eigenvec) ]
+    pca_eigenval            = PLINK_PCA_ANCESTRY.out.eigenval       // channel: [ val(meta), path(eigenval) ]
+    pca_log                 = PLINK_PCA_ANCESTRY.out.logfile        // channel: [ val(meta), path(log) ]
+    pca_tuples              = PLINK_PCA_ANCESTRY.out.pca_tuples     // channel: [ val(meta), path(eigenvec), path(eigenval), path(log) ]
     versions                = ch_collated_versions                  // channel: [ path(ancestrypca_software_versions.yml) ]
 
 }
 
 def validateSourceManifestRow(row) {
     if (!(row instanceof Map)) {
-        error("ANCESTRYPCA expects manifest rows with keys source, vcf, and tbi.")
+        error("""ANCESTRYPCA expects each manifest row to be a map with keys source, vcf, and tbi.
+Observed row type: ${row?.getClass()?.simpleName ?: 'null'}
+Observed row value: ${row}
+Hint: ensure --input points to a valid CSV manifest with columns source,vcf,tbi.""".stripIndent())
     }
 
     def missingKeys = ['source', 'vcf', 'tbi'].findAll { key ->
@@ -243,7 +270,13 @@ def validateSourceManifestRow(row) {
     }
 
     if (missingKeys) {
-        error("Manifest row for source '${row.source ?: 'unknown'}' is missing required keys: ${missingKeys.join(', ')}")
+        def presentKeys = row.keySet().toList().sort().join(', ')
+        error("""ANCESTRYPCA manifest row validation failed.
+Source: ${row.source ?: 'unknown'}
+Missing required values: ${missingKeys.join(', ')}
+Present keys: ${presentKeys ?: '<none>'}
+Observed row: ${row}
+Hint: each manifest row must include non-empty values for source, vcf, and tbi.""".stripIndent())
     }
 
     row
@@ -251,12 +284,20 @@ def validateSourceManifestRow(row) {
 
 def validateTwoSourceManifest(rows) {
     if (!rows) {
-        error('ANCESTRYPCA received an empty source manifest after parsing.')
+        error("""ANCESTRYPCA received an empty source manifest after parsing.
+Hint: verify that --input points to a readable CSV file with at least one data row and columns source,vcf,tbi.""".stripIndent())
     }
 
-    def sourceOrder = rows.collect { row -> row.source }.unique().sort()
+    def sourceCounts = rows.countBy { row -> row.source ?: '<missing>' }
+    def sourceOrder = sourceCounts.keySet().findAll { source -> source != '<missing>' }.toList().sort()
     if (sourceOrder.size() != 2) {
-        error("ANCESTRYPCA expects exactly two sources, observed ${sourceOrder.size()} (${sourceOrder.join(', ')})")
+        def sourceSummary = sourceCounts.keySet().toList().sort().collect { source ->
+            "${source}: ${sourceCounts[source]} row(s)"
+        }.join(', ')
+        error("""ANCESTRYPCA expects exactly two sources in the input manifest.
+Observed sources: ${sourceSummary}
+Observed unique source count: ${sourceOrder.size()}
+Hint: this workflow compares two cohorts only. Ensure --input contains exactly two source values, with one or more rows for each source.""".stripIndent())
     }
 
     [rows: rows, source_order: sourceOrder]
@@ -282,7 +323,30 @@ def resolveRequiredWorkflowFile(rawValue, paramName) {
         error("ANCESTRYPCA requires --${paramName} to be provided.")
     }
 
-    file(rawValue)
+    def resolvedFile = file(rawValue)
+    if (!resolvedFile.exists()) {
+        error("""ANCESTRYPCA could not find the file provided for --${paramName}.
+Provided value: ${rawValue}
+Resolved path: ${resolvedFile}
+Hint: verify the path exists and is readable from the machine running Nextflow.""".stripIndent())
+    }
+
+    resolvedFile
+}
+
+def resolvePositiveIntegerParam(rawValue, defaultValue, paramName) {
+    def value = rawValue == null ? defaultValue : rawValue
+
+    if (!(value instanceof Number) && !(value instanceof String)) {
+        error("ANCESTRYPCA expects --${paramName} to be a positive integer. Observed ${value}")
+    }
+
+    def parsedValue = value as Integer
+    if (parsedValue < 1) {
+        error("ANCESTRYPCA expects --${paramName} to be a positive integer. Observed ${parsedValue}")
+    }
+
+    parsedValue
 }
 
 def resolvePositiveNumericParam(rawValue, defaultValue, paramName) {

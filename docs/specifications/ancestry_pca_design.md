@@ -78,18 +78,31 @@ bcftools annotate \
     "${inputBcf}"
 ```
 
-## Validate there are no duplicate variant IDs
+## Record and remove duplicate variant IDs
 
-If the duplicateCounts file is empty, then the VCF passes validation.
+If the duplicateCounts file is empty, then no duplicate standardized IDs were found. If it is non-empty, all records whose standardized IDs appear in that file should be excluded before fixploidy so unique records and non-conflicting split alleles can continue downstream.
 
 ```
 duplicateCounts="${outputDir}/duplicate_id_counts.txt"
+duplicateIds="${outputDir}/duplicate_ids.txt"
 
 bcftools query -f '%ID\n' "${annotatedBcf}" \
     | sort \
     | uniq -c \
-    | awk '$1 > 1' \
+    | awk '$1 > 1 { count = $1; $1 = ""; sub(/^[[:space:]]+/, ""); print count "\t" $0 }' \
     > "${duplicateCounts}"
+
+cut -f 2- "${duplicateCounts}" > "${duplicateIds}"
+
+if [ -s "${duplicateIds}" ]; then
+    bcftools view \
+        -e "ID=@${duplicateIds}" \
+        -Ob \
+        -o "${filteredBcf}" \
+        "${annotatedBcf}"
+else
+    cp "${annotatedBcf}" "${filteredBcf}"
+fi
 ```
 
 ## Fix any ploidy issues
@@ -99,7 +112,7 @@ This writes an index file which is needed for bcftools isec
 
 ```
 bcftools +fixploidy \
-$inputVcf \
+${filteredBcf} \
 -Ob \
 -o $outputVcf \
 --write-index \
