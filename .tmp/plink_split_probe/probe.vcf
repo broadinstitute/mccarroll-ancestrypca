@@ -1,9 +1,0 @@
-##fileformat=VCFv4.2
-##contig=<ID=chrX>
-##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
-#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	KG001	QUERY001
-chrX	1000	chrX:1000:A:G	A	G	.	PASS	.	GT	0/0	0/1
-chrX	2781479	chrX:2781479:C:T	C	T	.	PASS	.	GT	0/1	1/1
-chrX	2782000	chrX:2782000:G:A	G	A	.	PASS	.	GT	0/0	1/1
-chrX	155701383	chrX:155701383:T:C	T	C	.	PASS	.	GT	0/1	1/1
-chrX	155701384	chrX:155701384:G:T	G	T	.	PASS	.	GT	0/1	0/0
