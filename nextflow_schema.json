@@ -131,6 +131,13 @@
                     "format": "directory-path",
                     "description": "The output directory where the results will be saved. You have to use absolute paths to storage on Cloud infrastructure.",
                     "fa_icon": "fas fa-folder-open"
+                },
+                "output_prefix": {
+                    "type": "string",
+                    "pattern": "^\\S+$",
+                    "description": "Optional prefix to use for all published workflow output filenames.",
+                    "help_text": "When set, the pipeline renames the final published workflow outputs in --outdir so they use this prefix instead of the default combined source identifier. Internal task filenames and metadata IDs are unchanged.",
+                    "fa_icon": "fas fa-tag"
                 }
             }
         },

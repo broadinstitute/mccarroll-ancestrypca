@@ -1,3 +1,4 @@
+// TODO: If the duplicateCountsFile has no markers, then this should be a no-op, not a call to view the VCF file, which is expensive.
 process FILTER_DUPLICATE_VARIANT_IDS {
     tag "${meta.id}"
     label 'process_single'
@@ -41,15 +42,15 @@ process FILTER_DUPLICATE_VARIANT_IDS {
             --output-type z \
             --write-index=tbi \
             --threads ${task.cpus} \
-            "${vcf}" \
-            --output "${prefix}.vcf.gz"
+            --output "${prefix}.vcf.gz" \
+            "${vcf}"             
     else
         bcftools view \
             --output-type z \
             --write-index=tbi \
             --threads ${task.cpus} \
-            "${vcf}" \
-            --output "${prefix}.vcf.gz"
+            --output "${prefix}.vcf.gz" \
+            "${vcf}"             
     fi
     """
 

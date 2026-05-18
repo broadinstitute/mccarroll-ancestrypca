@@ -41,6 +41,7 @@ nextflow run mccarroll/ancestrypca \
    --requested_contigs_file requested_contigs.txt \
    --fasta /path/to/reference.fasta.gz \
    --ld_bed /path/to/ld.grch38.bed \
+   --output_prefix analysis_name \
    --outdir <OUTDIR>
 ```
 
@@ -63,6 +64,8 @@ Published outputs are written flat into `--outdir`, with run metadata under `pip
 - `1kg__query__all_contigs.sex.ex`
 - `1kg__query__all_contigs.pca.eigenvec`
 - `1kg__query__all_contigs.pca.eigenval`
+
+If you supply `--output_prefix`, the published workflow outputs use that prefix instead. For example, `--output_prefix ancestry_run_01` would publish `ancestry_run_01.pca.eigenvec`, `ancestry_run_01.pca.eigenval`, `ancestry_run_01.sexcheck`, and the other flat final outputs under the same prefix. Internal task filenames and metadata IDs are unchanged.
 
 The detailed output guide is in [docs/output.md](/Users/nemesh/mccarroll-ancestrypca/docs/output.md).
 

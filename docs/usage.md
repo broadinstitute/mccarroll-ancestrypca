@@ -67,10 +67,11 @@ nextflow run main.nf -profile docker \
   --requested_contigs_file /path/to/requested_contigs.txt \
   --fasta /path/to/reference.fasta.gz \
   --ld_bed /path/to/ld.grch38.bed \
+  --output_prefix analysis_name \
   --outdir /path/to/results
 ```
 
-Docker is enabled by default in this repository, but keeping `-profile docker` explicit is still recommended.
+Docker is not enabled by default in this repository. Supply `-profile docker` when you want containerized execution.
 
 ### Local debugging run with reports
 
@@ -122,6 +123,7 @@ The most commonly adjusted pipeline parameters are:
 - `--sex_impute_male_min`: PLINK male F-statistic threshold; default `0.8`
 - `--sex_assoc_p`: sex-association exclusion threshold; default `1e-6`
 - `--pca_components`: number of principal components to compute; default `20`
+- `--output_prefix`: optional prefix used for all published workflow outputs in `--outdir`
 
 For the authoritative defaults and validation rules, see [nextflow_schema.json](/Users/nemesh/mccarroll-ancestrypca/nextflow_schema.json).
 
@@ -175,6 +177,8 @@ If you delete the work directory, there is nothing to resume.
 ## Outputs and run diagnostics
 
 Published workflow outputs are described in [docs/output.md](/Users/nemesh/mccarroll-ancestrypca/docs/output.md). For runtime diagnostics, Nextflow can also emit:
+
+If `--output_prefix` is supplied, only the published final filenames in `--outdir` are renamed. Internal task filenames, intermediate artifacts, and metadata IDs retain the default workflow-derived naming.
 
 - HTML execution reports via `-with-report`
 - trace tables via `-with-trace`

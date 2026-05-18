@@ -23,6 +23,8 @@ The shared filename prefix is the combined analysis identifier produced from the
 1kg__query__all_contigs
 ```
 
+You can override this published filename prefix with `--output_prefix`. When that parameter is set, the final files published into `--outdir` use the supplied prefix instead of the default combined source identifier. This rename only affects the published final outputs; internal task filenames and metadata IDs remain unchanged.
+
 For a run with that prefix, the pipeline publishes:
 
 - `<prefix>.sex_imputed.bed`
