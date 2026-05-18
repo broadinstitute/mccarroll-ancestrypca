@@ -10,7 +10,6 @@
 
 include { UTILS_NFSCHEMA_PLUGIN     } from '../../nf-core/utils_nfschema_plugin'
 include { paramsSummaryMap          } from 'plugin/nf-schema'
-include { samplesheetToList         } from 'plugin/nf-schema'
 include { paramsHelp                } from 'plugin/nf-schema'
 include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NFCORE_PIPELINE     } from '../../nf-core/utils_nfcore_pipeline'
@@ -83,16 +82,20 @@ workflow PIPELINE_INITIALISATION {
     // Create channel from input manifest provided through params.input
     //
 
-    // Input: nf-schema samplesheet rows shaped as [meta, variant_file, index_file] from params.input.
+    // Input: CSV rows from params.input with source, vcf, and tbi columns.
     // The manifest preserves historical vcf/tbi column names, but values may be VCF or BCF plus a TBI or CSI index.
+    // Relative VCF/index paths are resolved against the manifest file's parent directory.
     // Emits: manifest row maps [source, vcf, tbi] consumed by the main ANCESTRYPCA workflow.
+    manifestFile = file(params.input)
+
     channel
-        .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
-        .map { meta, variantFile, indexFile ->
+        .fromPath(manifestFile)
+        .splitCsv(header: true)
+        .map { row ->
             [
-                source: meta.id,
-                vcf   : variantFile,
-                tbi   : indexFile
+                source: row.source,
+                vcf   : resolveManifestEntryPath(manifestFile, row.vcf, 'vcf', row.source),
+                tbi   : resolveManifestEntryPath(manifestFile, row.tbi, 'tbi', row.source)
             ]
         }
         .set { ch_source_manifest_rows }
@@ -194,5 +197,31 @@ Optional:
 Note: `gcloud auth login` or a configured gcloud default project alone does not satisfy this launcher requirement.
 """.stripIndent())
     }
+}
+
+def resolveManifestEntryPath(manifestFile, entryPath, fieldName, sourceId) {
+    def directPath = file(entryPath)
+
+    if (directPath.exists()) {
+        return directPath
+    }
+
+    def manifestDir = manifestFile.parent
+    if (manifestDir) {
+        def resolvedRelativePath = manifestDir.resolve(entryPath.toString())
+        if (resolvedRelativePath.exists()) {
+            return resolvedRelativePath
+        }
+    }
+
+    error("""\
+Input manifest validation failed.
+
+Could not resolve the ${fieldName} path for source '${sourceId}'.
+- manifest: ${manifestFile}
+- ${fieldName}: ${entryPath}
+
+Use an absolute path, a cloud URI, or a path relative to the manifest file location.
+""".stripIndent())
 }
 

@@ -16,14 +16,12 @@
             "vcf": {
                 "type": "string",
                 "format": "file-path",
-                "exists": true,
                 "pattern": "^([\\S\\s]*\/)?[^\\s\/]+(\\.vcf\\.gz|\\.bcf|\\.bcf\\.gz)$",
                 "errorMessage": "Variant path must be provided, cannot contain spaces, and must have extension '.vcf.gz', '.bcf', or '.bcf.gz'"
             },
             "tbi": {
                 "type": "string",
                 "format": "file-path",
-                "exists": true,
                 "pattern": "^([\\S\\s]*\/)?[^\\s\/]+(\\.vcf\\.gz\\.(tbi|csi)|\\.bcf\\.csi|\\.bcf\\.gz\\.csi)$",
                 "errorMessage": "Index path must be provided, cannot contain spaces, and must have extension '.vcf.gz.tbi', '.vcf.gz.csi', '.bcf.csi', or '.bcf.gz.csi'"
             }
