@@ -41,6 +41,10 @@ workflow PIPELINE_INITIALISATION {
     // Emits: empty versions channel reserved for future pipeline-initialisation tool versions.
     ch_versions = channel.empty()
 
+    // Input: active workflow profile and launcher environment.
+    // Emits: no channel output; fails early when Google Batch launcher prerequisites are missing.
+    validateGoogleBatchLauncherPrerequisites(_outdir)
+
     //
     // Print version and exit if required and dump pipeline parameters to JSON file
     //
@@ -123,6 +127,72 @@ workflow PIPELINE_COMPLETION {
 
     workflow.onError {
         log.error "Pipeline failed. Please refer to troubleshooting docs: https://nf-co.re/docs/usage/troubleshooting"
+    }
+}
+
+def validateGoogleBatchLauncherPrerequisites(outdir) {
+    if (!workflow.profile.tokenize(',').collect { profileName -> profileName.trim() }.contains('googlebatch')) {
+        return
+    }
+
+    def googleProjectId = System.getenv('GOOGLE_PROJECT_ID')?.trim()
+    def googleLocation = System.getenv('GOOGLE_LOCATION')?.trim() ?: 'us-central1'
+    def credentialEnvPath = System.getenv('GOOGLE_APPLICATION_CREDENTIALS')?.trim()
+    def adcHomeFile = new File(System.getProperty('user.home'), '.config/gcloud/application_default_credentials.json')
+
+    def hasReadableCredentialEnvFile = credentialEnvPath ? new File(credentialEnvPath).isFile() : false
+    def hasReadableAdcFile = adcHomeFile.isFile()
+    def launcherCanAccessOutdir = true
+    def launcherAccessError = null
+
+    if (outdir?.startsWith('gs://')) {
+        try {
+            java.nio.file.Files.exists(file(outdir))
+        }
+        catch (Exception error) {
+            launcherCanAccessOutdir = false
+            launcherAccessError = error.message ?: error.class.simpleName
+        }
+    }
+
+    def problems = []
+    if (!googleProjectId) {
+        problems << 'GOOGLE_PROJECT_ID is not set. conf/google_batch.config expects this environment variable to populate google.project.'
+    }
+    if (!hasReadableCredentialEnvFile && !hasReadableAdcFile) {
+        problems << 'No Google Application Default Credentials were found. A gcloud CLI login alone is not sufficient for Nextflow launcher writes to gs:// paths.'
+    }
+    if (!launcherCanAccessOutdir) {
+        problems << "The Nextflow launcher could not access ${outdir} using the current Google credentials: ${launcherAccessError}"
+    }
+
+    if (!problems.isEmpty()) {
+        error("""\
+ANCESTRYPCA Google Batch launcher preflight failed.
+
+This profile writes pipeline-owned metadata such as params JSON and pipeline reports to the configured outdir from the local Nextflow launcher before any Google Batch tasks are submitted. The launcher therefore needs Google Application Default Credentials and an explicit Google project.
+
+Observed configuration:
+- profile: ${workflow.profile}
+- outdir: ${outdir}
+- GOOGLE_PROJECT_ID: ${googleProjectId ?: '<unset>'}
+- GOOGLE_LOCATION: ${googleLocation}
+- GOOGLE_APPLICATION_CREDENTIALS: ${credentialEnvPath ?: '<unset>'}
+- ADC file: ${hasReadableAdcFile ? adcHomeFile.absolutePath : '<missing>'}
+- launcher access to outdir: ${launcherCanAccessOutdir ? 'ok' : 'failed'}
+
+Problems:
+- ${problems.join('\n- ')}
+
+Fix one of these setups before rerunning:
+1. Run `gcloud auth application-default login` and export `GOOGLE_PROJECT_ID=466764025528`.
+2. Export `GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json` and export `GOOGLE_PROJECT_ID=466764025528`.
+
+Optional:
+- export `GOOGLE_LOCATION=${googleLocation}` if you need a region other than the default.
+
+Note: `gcloud auth login` or a configured gcloud default project alone does not satisfy this launcher requirement.
+""".stripIndent())
     }
 }
 

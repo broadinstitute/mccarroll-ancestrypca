@@ -1,4 +1,4 @@
-include { PLINK_VCF as PLINK_VCF_CONVERT_COMMON_VCF } from '../../../modules/local/plink_vcf/main'
+include { PLINK_VCF as PLINK_VCF_CONVERT_COMMON_VCF } from '../../../modules/local/plink/vcf/main'
 
 workflow CONVERT_COMMON_VCF_TO_PLINK {
     take:

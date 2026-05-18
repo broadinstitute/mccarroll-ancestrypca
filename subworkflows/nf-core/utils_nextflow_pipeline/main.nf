@@ -77,7 +77,8 @@ def dumpParametersToJSON(outdir) {
     def jsonStr   = groovy.json.JsonOutput.toJson(params)
     temp_pf.text  = groovy.json.JsonOutput.prettyPrint(jsonStr)
 
-    nextflow.extension.FilesEx.copyTo(temp_pf.toPath(), "${outdir}/pipeline_info/params_${timestamp}.json")
+    def publishPath = file("${outdir}/pipeline_info/${filename}")
+    nextflow.extension.FilesEx.copyTo(temp_pf.toPath(), publishPath)
     temp_pf.delete()
 }
 

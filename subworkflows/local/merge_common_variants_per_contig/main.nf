@@ -46,13 +46,28 @@ workflow MERGE_COMMON_VARIANTS_PER_CONTIG {
     }
 
     BCFTOOLS_ISEC_COMMON_VARIANTS_PER_CONTIG(ch_isec_input)
-    EXTRACT_ISEC_SHARED_VARIANTS(BCFTOOLS_ISEC_COMMON_VARIANTS_PER_CONTIG.out.results)
 
-    // Input: extracted shared source-specific VCFs and their tbis from the isec result directory.
+    // Input: bcftools isec result directories containing deterministic shared-source outputs 0000 and 0001.
     // Emits: bcftools merge input tuples [merged_meta, List<path(shared_vcf.gz)>, List<path(shared_vcf.gz.tbi)>, []].
-    ch_merge_input = EXTRACT_ISEC_SHARED_VARIANTS.out.merge_input
-        .map { meta, vcfs, tbis ->
-            [meta, vcfs, tbis, []]
+    ch_merge_input = BCFTOOLS_ISEC_COMMON_VARIANTS_PER_CONTIG.out.results
+        .map { meta, isecDir ->
+            def sourceAVcf = isecDir.resolve('0000.vcf.gz')
+            def sourceBVcf = isecDir.resolve('0001.vcf.gz')
+            def sourceAIndex = isecDir.resolve('0000.vcf.gz.tbi')
+            def sourceBIndex = isecDir.resolve('0001.vcf.gz.tbi')
+
+            [
+                meta,
+                [
+                    file(sourceAVcf, checkIfExists: true),
+                    file(sourceBVcf, checkIfExists: true)
+                ],
+                [
+                    file(sourceAIndex, checkIfExists: true),
+                    file(sourceBIndex, checkIfExists: true)
+                ],
+                []
+            ]
         }
 
     BCFTOOLS_MERGE_COMMON_VARIANTS_PER_CONTIG(ch_merge_input, ch_merge_reference)
@@ -124,36 +139,6 @@ workflow MERGE_COMMON_VARIANTS_PER_CONTIG {
     common_tuples         = ch_common_tuples
     common_indexed_tuples = ch_common_indexed_tuples
     versions              = ch_versions
-}
-
-process EXTRACT_ISEC_SHARED_VARIANTS {
-    tag "${meta.id}"
-
-    input:
-    tuple val(meta), path(isec_dir)
-
-    output:
-    tuple val(meta), path('*.vcf.gz'), path('*.vcf.gz.tbi'), emit: merge_input
-
-    script:
-    def sourceAName = "${meta.id}.source_a.shared.vcf.gz"
-    def sourceBName = "${meta.id}.source_b.shared.vcf.gz"
-    """
-    cp ${isec_dir}/0000.vcf.gz ${sourceAName}
-    cp ${isec_dir}/0000.vcf.gz.tbi ${sourceAName}.tbi
-    cp ${isec_dir}/0001.vcf.gz ${sourceBName}
-    cp ${isec_dir}/0001.vcf.gz.tbi ${sourceBName}.tbi
-    """
-
-    stub:
-    def sourceAName = "${meta.id}.source_a.shared.vcf.gz"
-    def sourceBName = "${meta.id}.source_b.shared.vcf.gz"
-    """
-    echo '' | gzip > ${sourceAName}
-    touch ${sourceAName}.tbi
-    echo '' | gzip > ${sourceBName}
-    touch ${sourceBName}.tbi
-    """
 }
 
 def validateAndPairSourceTuples(sourceATuples, sourceBTuples) {

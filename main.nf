@@ -62,7 +62,7 @@ workflow MCCARROLL_ANCESTRYPCA {
 workflow {
 
     main:
-    resolved_output_dir = workflow.outputDir.toString()
+    resolved_output_dir = workflow.outputDir.toUri().toString()
 
     //
     // SUBWORKFLOW: Run initialisation tasks
@@ -111,44 +111,82 @@ workflow {
 
 output {
     sex_imputed_plink {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+            entry[2] >> resolvePublishedFilename(entry[2].name, params.output_prefix)
+            entry[3] >> resolvePublishedFilename(entry[3].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     sexcheck {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     sex_confident_keep {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     sex_ambiguous_samples {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     sex_assoc_fisher {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     sex_ex {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     pca_eigenvec {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
 
     pca_eigenval {
-        path '.'
+        path { entry ->
+            entry[1] >> resolvePublishedFilename(entry[1].name, params.output_prefix)
+        }
         mode params.publish_dir_mode
     }
+}
+
+def resolvePublishedFilename(filename, outputPrefix) {
+    if (!outputPrefix) {
+        return filename
+    }
+
+    def normalizedPrefix = outputPrefix.toString().trim()
+    if (!normalizedPrefix) {
+        return filename
+    }
+
+    def fileName = filename.toString()
+    def separatorIndex = fileName.indexOf('.')
+
+    if (separatorIndex == -1) {
+        return normalizedPrefix
+    }
+
+    return normalizedPrefix + fileName.substring(separatorIndex)
 }
 
 /*

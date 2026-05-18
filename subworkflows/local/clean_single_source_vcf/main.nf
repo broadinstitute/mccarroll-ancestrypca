@@ -1,8 +1,8 @@
 include { BCFTOOLS_NORM as BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE } from '../../../modules/nf-core/bcftools/norm/main'
 include { BCFTOOLS_QUERY as BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE } from '../../../modules/nf-core/bcftools/query/main'
 include { BCFTOOLS_PLUGINFIXPLOIDY as BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE } from '../../../modules/nf-core/bcftools/pluginfixploidy/main'
-include { FILTER_DUPLICATE_VARIANT_IDS } from '../../../modules/local/filter_duplicate_variant_ids/main'
-include { SET_VARIANT_IDS } from '../../../modules/local/set_variant_ids/main'
+include { FILTER_DUPLICATE_VARIANT_IDS } from '../../../modules/local/bcftools/filter_duplicate_variant_ids/main'
+include { SET_VARIANT_IDS } from '../../../modules/local/bcftools/set_variant_ids/main'
 
 workflow CLEAN_SINGLE_SOURCE_VCF {
     take:
@@ -44,15 +44,12 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
     )
 
     // Input: annotated tuples joined with their queried variant-ID text files.
-    // Emits: tuples [meta, path(annotated_variants), path(index), path(duplicate_counts.txt)] after duplicate-ID validation.
-    ch_duplicate_checks = ch_annotated_tuples
+    // Emits: tuples [meta, path(annotated_variants), path(index), path(id_list.txt)] for duplicate filtering.
+    ch_duplicate_filter_inputs = ch_annotated_tuples
         .join(BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE.out.output)
-        .map { meta, annotatedVcf, annotatedIndex, idListFile ->
-            validateUniqueVariantIds(meta, annotatedVcf, annotatedIndex, idListFile)
-        }
 
     FILTER_DUPLICATE_VARIANT_IDS(
-        ch_duplicate_checks
+        ch_duplicate_filter_inputs
     )
 
     // Input: duplicate-filtered variant outputs plus their indexes.
@@ -89,21 +86,6 @@ workflow CLEAN_SINGLE_SOURCE_VCF {
 
     emit:
     cleaned_tuples   = ch_cleaned_tuples
-    duplicate_counts = ch_duplicate_checks.map { meta, _vcf, _index, duplicateCounts -> [meta, duplicateCounts] }
+    duplicate_counts = FILTER_DUPLICATE_VARIANT_IDS.out.duplicate_counts
     versions         = ch_versions
-}
-
-def validateUniqueVariantIds(meta, annotatedVcf, annotatedIndex, idListFile) {
-    def duplicateCounts = [:].withDefault { 0 }
-    idListFile.text.readLines().findAll { line -> line }.each { variantId ->
-        duplicateCounts[variantId] = duplicateCounts[variantId] + 1
-    }
-
-    def duplicates = duplicateCounts.findAll { _variantId, count -> count > 1 }
-    def duplicateCountsFile = new File("${idListFile.parent}/${meta.id}.duplicate_id_counts.txt")
-    duplicateCountsFile.text = duplicates.keySet().sort().collect { variantId ->
-        "${duplicateCounts[variantId]}\t${variantId}"
-    }.join('\n') + (duplicates ? '\n' : '')
-
-    [meta, annotatedVcf, annotatedIndex, file(duplicateCountsFile)]
 }

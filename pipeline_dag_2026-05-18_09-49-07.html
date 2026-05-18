@@ -1,0 +1,455 @@
+<!--
+  ~ Copyright 2013-2026, Seqera Labs
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~     http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<html>
+<head>
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1, maximum-scale=1">
+</head>
+<body>
+<pre class="mermaid" style="text-align: center;">
+%%{
+  init: {
+    'theme': 'base',
+    'themeVariables': {
+      'primaryColor': '#B6ECE2',
+      'primaryTextColor': '#160F26',
+      'primaryBorderColor': '#065647',
+      'lineColor': '#545555',
+      'clusterBkg': '#BABCBD22',
+      'clusterBorder': '#DDDEDE',
+      'fontFamily': 'arial'
+    }
+  }
+}%%
+flowchart TB
+    subgraph " "
+    v0["channel.empty"]
+    v2["channel.fromList"]
+    v4["channel.empty"]
+    v23["regions"]
+    v24["targets"]
+    v25["samples"]
+    v47["requested_list"]
+    v64["regions"]
+    v65["targets"]
+    v66["samples"]
+    v88["requested_list"]
+    v94["reference_fasta"]
+    v102["regions"]
+    v103["targets"]
+    v104["samples"]
+    v111["ploidy"]
+    v112["sex"]
+    v113["regions"]
+    v114["targets"]
+    v130["regions"]
+    v131["targets"]
+    v132["samples"]
+    v139["ploidy"]
+    v140["sex"]
+    v141["regions"]
+    v142["targets"]
+    v153["channel.empty"]
+    v163["ch_merge_reference"]
+    v170["ch_empty_path"]
+    v183["requested_contigs_file"]
+    v189["ignore_requested_contig_order_validation"]
+    v196["split_x_start"]
+    v198["split_x_end"]
+    v210["ld_bed"]
+    v215["lmiss"]
+    v220["hwe_pval"]
+    v232["window_size"]
+    v233["variant_count"]
+    v234["r2_threshold"]
+    v247["sex_impute_female_max"]
+    v249["sex_impute_male_min"]
+    v261["sex_assoc_p"]
+    v266["pca_components"]
+    v283[" "]
+    v294["channel.of"]
+    end
+    subgraph " "
+    v1["versions"]
+    v27[" "]
+    v33[" "]
+    v68[" "]
+    v74[" "]
+    v108["duplicate_counts"]
+    v136["duplicate_counts"]
+    v152["cleaned_tuples"]
+    v194[" "]
+    v195[" "]
+    v202[" "]
+    v207[" "]
+    v209[" "]
+    v213[" "]
+    v218["ihist"]
+    v219["lhist"]
+    v229[" "]
+    v236["prune_out"]
+    v239[" "]
+    v252[" "]
+    v257["sex_ambiguous_samples"]
+    v260[" "]
+    v272["pca_tuples"]
+    v297[" "]
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA [MCCARROLL_ANCESTRYPCA]"
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA [ANCESTRYPCA]"
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_A [NORMALIZE_VCF_SOURCE_A]"
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_A:GATHER_METADATA [GATHER_METADATA]"
+    v12(["INSPECT_VCF_INDEX_PAIR"])
+    v13(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_A:OPTIONAL_SPLIT_VCF_SOURCE [OPTIONAL_SPLIT_VCF_SOURCE]"
+    v26(["BCFTOOLS_VIEW"])
+    v29(["BCFTOOLS_SPLIT"])
+    v32(["BCFTOOLS_INDEX"])
+    v18(( ))
+    v28(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_A:VALIDATE_NORMALIZED_VCF_SOURCE [VALIDATE_NORMALIZED_VCF_SOURCE]"
+    v42(["INSPECT_VCF_INDEX_PAIR"])
+    v43(( ))
+    end
+    v51(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_B [NORMALIZE_VCF_SOURCE_B]"
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_B:GATHER_METADATA [GATHER_METADATA]"
+    v53(["INSPECT_VCF_INDEX_PAIR"])
+    v54(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_B:OPTIONAL_SPLIT_VCF_SOURCE [OPTIONAL_SPLIT_VCF_SOURCE]"
+    v67(["BCFTOOLS_VIEW"])
+    v70(["BCFTOOLS_SPLIT"])
+    v73(["BCFTOOLS_INDEX"])
+    v59(( ))
+    v69(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:NORMALIZE_VCF_SOURCE_B:VALIDATE_NORMALIZED_VCF_SOURCE [VALIDATE_NORMALIZED_VCF_SOURCE]"
+    v83(["INSPECT_VCF_INDEX_PAIR"])
+    v84(( ))
+    end
+    v92(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:CLEAN_SINGLE_SOURCE_VCF_A [CLEAN_SINGLE_SOURCE_VCF_A]"
+    v95(["BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE"])
+    v98(["SET_VARIANT_IDS"])
+    v105(["BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE"])
+    v107(["FILTER_DUPLICATE_VARIANT_IDS"])
+    v115(["BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE"])
+    v96(( ))
+    v99(( ))
+    v109(( ))
+    v116(( ))
+    v119(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:CLEAN_SINGLE_SOURCE_VCF_B [CLEAN_SINGLE_SOURCE_VCF_B]"
+    v123(["BCFTOOLS_NORM_CLEAN_SINGLE_SOURCE"])
+    v126(["SET_VARIANT_IDS"])
+    v133(["BCFTOOLS_QUERY_IDS_CLEAN_SINGLE_SOURCE"])
+    v135(["FILTER_DUPLICATE_VARIANT_IDS"])
+    v143(["BCFTOOLS_PLUGINFIXPLOIDY_CLEAN_SINGLE_SOURCE"])
+    v124(( ))
+    v127(( ))
+    v137(( ))
+    v144(( ))
+    v147(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:MERGE_COMMON_VARIANTS_PER_CONTIG [MERGE_COMMON_VARIANTS_PER_CONTIG]"
+    v161(["BCFTOOLS_ISEC_COMMON_VARIANTS_PER_CONTIG"])
+    v164(["BCFTOOLS_MERGE_COMMON_VARIANTS_PER_CONTIG"])
+    v167(["BCFTOOLS_ANNOTATE_STRIP_INFO_COMMON_VARIANTS_PER_CONTIG"])
+    v171(["BCFTOOLS_PLUGINFILLTAGS_COMMON_VARIANTS_PER_CONTIG"])
+    v174(["BCFTOOLS_VIEW_COMMON_VARIANTS_PER_CONTIG"])
+    v154(( ))
+    v162(( ))
+    v165(( ))
+    v168(( ))
+    v172(( ))
+    v175(( ))
+    v178(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:CONCAT_COMMON_VARIANTS [CONCAT_COMMON_VARIANTS]"
+    v193(["BCFTOOLS_CONCAT_COMMON_VARIANTS"])
+    v184(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:CONVERT_COMMON_VCF_TO_PLINK [CONVERT_COMMON_VCF_TO_PLINK]"
+    v201(["PLINK_VCF_CONVERT_COMMON_VCF"])
+    v197(( ))
+    v203(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:PLINK_MARKER_QC [PLINK_MARKER_QC]"
+    v206(["PLINK_MISSING"])
+    v208(["PLINK_HWE_QC"])
+    v212(["PLINK_PRUNE_LONG_RANGE_LD"])
+    v217(["PLINK_EXTRACT_MISSING_ARTIFACTS"])
+    v222(["PLINK_EXTRACT_HWE_EXCLUSIONS"])
+    v223(["PLINK_EXTRACT_LD_EXCLUSIONS"])
+    v226(["PLINK_MERGE_EXCLUSIONS"])
+    v228(["PLINK_EXCLUDE_QC"])
+    v235(["PLINK_INDEPPAIRWISE_QC"])
+    v238(["PLINK_EXTRACT_QC"])
+    v211(( ))
+    v214(( ))
+    v221(( ))
+    v224(( ))
+    v227(( ))
+    v230(( ))
+    v240(( ))
+    v242(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:PLINK_SEX_IMPUTATION [PLINK_SEX_IMPUTATION]"
+    v251(["PLINK_IMPUTE_SEX"])
+    v256(["PLINK_EXTRACT_SEX_CALLS"])
+    v259(["PLINK_ASSOC_FISHER"])
+    v263(["PLINK_EXTRACT_SEX_EXCLUSIONS"])
+    v248(( ))
+    v253(( ))
+    v262(( ))
+    v264(( ))
+    end
+    subgraph "MCCARROLL_ANCESTRYPCA:ANCESTRYPCA:PLINK_PCA_ANCESTRY [PLINK_PCA_ANCESTRY]"
+    v268(["PLINK_PCA"])
+    v265(( ))
+    v269(( ))
+    end
+    v5(( ))
+    v151(( ))
+    v273(( ))
+    end
+    end
+    subgraph "PIPELINE_INITIALISATION [PIPELINE_INITIALISATION]"
+    v3(( ))
+    end
+    v0 --> v1
+    v2 --> v3
+    v4 --> v273
+    v5 --> v12
+    v12 --> v13
+    v12 --> v51
+    v23 --> v26
+    v24 --> v26
+    v25 --> v26
+    v18 --> v26
+    v26 --> v27
+    v26 --> v18
+    v26 --> v28
+    v28 --> v29
+    v29 --> v18
+    v18 --> v32
+    v32 --> v33
+    v32 --> v18
+    v18 --> v42
+    v42 --> v43
+    v42 --> v51
+    v47 --> v43
+    v5 --> v53
+    v53 --> v54
+    v53 --> v92
+    v64 --> v67
+    v65 --> v67
+    v66 --> v67
+    v59 --> v67
+    v67 --> v68
+    v67 --> v59
+    v67 --> v69
+    v69 --> v70
+    v70 --> v59
+    v59 --> v73
+    v73 --> v74
+    v73 --> v59
+    v59 --> v83
+    v83 --> v84
+    v83 --> v92
+    v88 --> v84
+    v94 --> v95
+    v94 --> v123
+    v43 --> v95
+    v95 --> v96
+    v95 --> v119
+    v96 --> v98
+    v98 --> v99
+    v98 --> v119
+    v102 --> v105
+    v103 --> v105
+    v104 --> v105
+    v99 --> v105
+    v105 --> v99
+    v105 --> v119
+    v99 --> v107
+    v107 --> v108
+    v107 --> v109
+    v107 --> v119
+    v111 --> v115
+    v112 --> v115
+    v113 --> v115
+    v114 --> v115
+    v109 --> v115
+    v115 --> v116
+    v115 --> v119
+    v84 --> v123
+    v123 --> v124
+    v123 --> v147
+    v124 --> v126
+    v126 --> v127
+    v126 --> v147
+    v130 --> v133
+    v131 --> v133
+    v132 --> v133
+    v127 --> v133
+    v133 --> v127
+    v133 --> v147
+    v127 --> v135
+    v135 --> v136
+    v135 --> v137
+    v135 --> v147
+    v139 --> v143
+    v140 --> v143
+    v141 --> v143
+    v142 --> v143
+    v137 --> v143
+    v143 --> v144
+    v143 --> v147
+    v151 --> v152
+    v153 --> v178
+    v154 --> v161
+    v161 --> v162
+    v161 --> v178
+    v163 --> v164
+    v162 --> v164
+    v164 --> v165
+    v164 --> v178
+    v165 --> v167
+    v167 --> v168
+    v167 --> v178
+    v170 --> v171
+    v170 --> v174
+    v168 --> v171
+    v171 --> v172
+    v171 --> v178
+    v172 --> v174
+    v174 --> v175
+    v174 --> v178
+    v183 --> v184
+    v189 --> v184
+    v184 --> v193
+    v193 --> v195
+    v193 --> v194
+    v193 --> v197
+    v193 --> v273
+    v196 --> v197
+    v198 --> v197
+    v197 --> v201
+    v201 --> v202
+    v201 --> v203
+    v201 --> v273
+    v203 --> v206
+    v206 --> v207
+    v206 --> v214
+    v206 --> v242
+    v203 --> v208
+    v208 --> v209
+    v208 --> v221
+    v208 --> v242
+    v210 --> v211
+    v211 --> v212
+    v212 --> v223
+    v212 --> v213
+    v212 --> v242
+    v215 --> v214
+    v214 --> v217
+    v217 --> v219
+    v217 --> v218
+    v217 --> v224
+    v220 --> v221
+    v221 --> v222
+    v222 --> v224
+    v223 --> v224
+    v224 --> v226
+    v226 --> v227
+    v227 --> v228
+    v228 --> v229
+    v228 --> v230
+    v228 --> v242
+    v232 --> v235
+    v233 --> v235
+    v234 --> v235
+    v230 --> v235
+    v235 --> v236
+    v235 --> v230
+    v235 --> v242
+    v230 --> v238
+    v238 --> v239
+    v238 --> v240
+    v238 --> v242
+    v247 --> v248
+    v249 --> v248
+    v248 --> v251
+    v251 --> v256
+    v251 --> v252
+    v251 --> v253
+    v251 --> v264
+    v256 --> v257
+    v256 --> v253
+    v253 --> v259
+    v259 --> v260
+    v259 --> v262
+    v259 --> v264
+    v261 --> v262
+    v262 --> v263
+    v263 --> v265
+    v266 --> v265
+    v265 --> v268
+    v268 --> v269
+    v268 --> v273
+    v269 --> v272
+    v283 --> v273
+    v294 --> v273
+    v273 --> v297
+    v3 --> v5
+    v5 --> v13
+    v5 --> v54
+    v13 --> v18
+    v18 --> v43
+    v18 --> v51
+    v51 --> v273
+    v54 --> v59
+    v59 --> v84
+    v59 --> v92
+    v92 --> v273
+    v116 --> v151
+    v116 --> v154
+    v119 --> v273
+    v144 --> v151
+    v144 --> v154
+    v147 --> v273
+    v175 --> v184
+    v178 --> v273
+    v203 --> v211
+    v203 --> v227
+    v240 --> v248
+    v242 --> v273
+    v253 --> v265
+    v264 --> v273
+
+</pre>
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, maxTextSize: Number.MAX_SAFE_INTEGER, maxEdges: Number.MAX_SAFE_INTEGER });
+</script>
+</body>
+</html>
